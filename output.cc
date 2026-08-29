@@ -17,10 +17,10 @@ namespace mhd
    std::string filename=Utilities::int_to_string(fileNum, 5)+".";
    const std::string xdmf_filename="d"+filename+"xdmf";
    
-   if (outputFmt==0) filename+= std::string(Utilities::int_to_string
+   if (outputFmt==0) filename= "o"+filename+std::string(Utilities::int_to_string
                                 (triangulation.locally_owned_subdomain(), 4) +
                                 ".vtu");
-   else filename+="h5";
+   else filename="o"+filename+"h5";
 
     Postprocessor<dim> postprocessor; // Needs to be before DataOut which holds poiter to Postprocessor,
     ComputeResistivity<dim> resistivity(*mhdeq);

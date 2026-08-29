@@ -7,7 +7,7 @@ namespace mhd
   void MHDequations<dim>::JacobiM(const Vector<double>& v)
   {
     double iRh, iRh2, Uk, p, GAMMAmo, Ec1, Ec2, Ec3, E1, E2, E3;
-    double eta=0.0;
+    double eta=ETA;
     // order of the variables in v[] is following: rho, rho*v(3), B(3), U, J(3)
 
     iRh = 1.0 / v[0];
@@ -609,7 +609,7 @@ namespace mhd
   void MHDequations<2>::dxA(const Vector<double>& v, const std::vector<Tensor<1,2>>& dv)
   {
     double iRh, iRh2;
-    double eta=0.0;
+    double eta=ETA;
 
     iRh = 1.0 / v[0];
     iRh2 = iRh*iRh;

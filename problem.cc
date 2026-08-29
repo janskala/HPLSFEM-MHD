@@ -1,5 +1,6 @@
 #include <iostream>
 #include <cstdio>
+#include <algorithm>
 
 #include "problem.h"
 
@@ -452,15 +453,57 @@ namespace mhd
 
         // Then assemble the entries of the local stiffness matrix and right
         // hand side vector.
-        double w_e=0.0; // lets weight elements in order to get better coditioned mtrx
-        for(unsigned int q_point=0; q_point<n_q_points; ++q_point) // reduce weight where is big tmp change
-          for(unsigned int i=0; i<3; i++)
-            for(unsigned int j=0; j<dim; j++)
-                w_e=std::max(w_e,std::max( std::abs(lin_sg[q_point][1+i][j]), // max |d\pi/dx_i|
-                    std::abs(lin_sg[q_point][8+i][j]) ));// max |dJ\x_i|
-        
-        w_e=w_e>2.0?(w_e-2.0)*0.1:0.0; // switch-on
-        w_e=1.0/(1.0+0.4*w_e) * pow(cell->diameter(),-dim);
+        double w_e = .0;
+        double vmamax = 0.0;
+        double etaDt = 1e99;
+        double etaMax = 0.0;
+        double meanJ = 0.0;
+        double GJ = 0.0;
+        const double eta_ref = 1e-4;
+        const double h = cell->diameter();
+
+        for (unsigned int q_point = 0; q_point < n_q_points; ++q_point) {
+          mhdeq->set_state_vector_for_qp(pVecVec, pVecTen, q_point);
+          vmamax = std::max(vmamax, mhdeq->getVma());
+          etaDt = std::min(etaDt, mhdeq->getEtaDt());
+          etaMax = std::max(etaMax, mhdeq->getEta());
+          double J = 0.0;
+          for (unsigned int i = 0; i < 3; i++) {
+            J += std::pow(old_sv[q_point][8 + i], 2);
+            for (unsigned int j = 0; j < dim; j++) {
+              double g = old_sg[q_point][1+i][j];
+              w_e = g*g; // momentum grad
+              g = old_sg[q_point][8+i][j];
+              GJ += g*g;
+            }
+          }
+          meanJ += J;
+        }
+        meanJ = std::clamp(std::pow(1 + meanJ / n_q_points,0.125),1.0, 4.0);
+
+        // characteristic timestep
+        double dtK = 0.5 * h / (vmamax + 1e-10);
+        dtK = std::min(dtK, etaDt);
+        double rK = std::min(1.0, mhdeq->getDt() / dtK);
+
+        // new resistive weighting
+        double eta_ratio = std::min(1.0, etaMax / eta_ref);
+        double sK = std::pow(rK, 0.25) * std::pow(1.0 + 0.4 * std::log(eta_ratio),0.5);
+        sK = std::clamp(sK, 1.0, 4.0);
+
+        // gradient normalization
+        const double C_thr = 2.0;
+        double grad_metric = w_e * h;
+        grad_metric = 0.0; //grad_metric>C_thr?grad_metric-C_thr:0.0;
+        double CJ = GJ * h;      // curvature of J
+        CJ = 0.0;//CJ>C_thr? CJ-C_thr : 0.0;
+
+        // final weight: favor stronger weighting for smaller elements, but clamp
+        const double alpha = 0.25;
+        const unsigned int level = cell->level();
+        double w_e = std::pow(2.0, alpha * (static_cast<double>(level)/4.0));
+        w_e = std::clamp(w_e, 0.25, 4.0);
+
         for(unsigned int q_point=0; q_point<n_q_points; ++q_point){
             mhdeq->set_state_vector_for_qp(pVecVec,pVecTen, q_point);
             mhdeq->dumpenOsc(unsigned(cell->level())==meshMaxLev,shockIndicator(cellNo) > meshRefGrad);
@@ -492,19 +535,99 @@ namespace mhd
             } // end of i-loop
           }   // end of q-points
           // Boundary conditions
-          for (unsigned int face_number=0; face_number<GeometryInfo<dim>::faces_per_cell; ++face_number)
-            if (cell->face(face_number)->at_boundary() && !mhdeq->isDiagonal()){
-                fe_face_values.reinit(cell, face_number);
-//                 fes_face_values.reinit(cells, face_number);
-                
-                fe_face_values.get_function_values(old_solution, old_svf);
-                fe_face_values.get_function_gradients(old_solution, old_sgf);
-                fe_face_values.get_function_values(lin_solution, lin_svf);
-                fe_face_values.get_function_gradients(lin_solution, lin_sgf);
-                for(int i=0; i<=mhdeq->DIRK.stage; i++){
-                  fe_face_values.get_function_values(DIRK[i], *(pVecVecf[2+i]));
-                  fe_face_values.get_function_gradients(DIRK[i], *(pVecTenf[2+i]));
+        for (unsigned int face_number = 0;face_number < GeometryInfo<dim>::faces_per_cell; ++face_number)
+        {
+            if (!cell->face(face_number)->at_boundary()) continue;
+
+            fe_face_values.reinit(cell, face_number);
+
+            // Previous-time solution on boundary
+            fe_face_values.get_function_values(old_solution, old_svf);
+
+            // Face length scale
+            double h_face = cell->face(face_number)->measure();
+
+            if constexpr (dim > 1)
+                h_face = std::pow(h_face, 1.0 / (dim - 1));
+
+            h_face = std::max(h_face, 1e-12);
+
+            // ------------------------------------------------------------
+            // Neumann stabilization:
+            //
+            //     beta * int_Gamma (du/dn)(dv/dn) dGamma
+            //
+            // No 1/dt here.
+            // ------------------------------------------------------------
+
+            const double pscale =
+                std::pow(static_cast<double>(fe.degree) + 1.0, 2.0);
+
+            const double beta_base = pscale / h_face;
+
+            // Keep these deliberately small.
+            //
+            // rho, pi, U:
+            //     weak stabilization of normal gradients.
+            //
+            // B:
+            //     stronger, because magnetic normal gradients are the
+            //     problematic part in your current-sheet case.
+            //
+            // J:
+            //     moderate; too strong a J penalty can feed back into eta.
+            //
+            const double beta_rho = 0.01 * beta_base;
+            const double beta_pi  = 0.02 * beta_base;
+            const double beta_B   = 0.05 * beta_base;
+            const double beta_U   = 0.01 * beta_base;
+            const double beta_J   = 0.02 * beta_base;
+
+            for (unsigned int q = 0; q < n_f_q_points; ++q)
+            {
+                const Tensor<1, dim> n =fe_face_values.normal_vector(q);
+
+                if (comp_i >= 4 && comp_i < 7)
+                {
+                    const unsigned int di = comp_i - 4;
+                    for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                    {
+                        const unsigned int comp_j = fe.system_to_component_index(j).first;
+
+                        if (comp_j < 4 || comp_j >= 7) continue;
+
+                        const unsigned int dj = comp_j - 4;
+                        const Tensor<1,dim> grad_i = fe_face_values.shape_grad(i,q);
+                        const Tensor<1,dim> grad_j = fe_face_values.shape_grad(j,q);
+                        const double dphi_i_dn = grad_i * n;
+                        const double dphi_j_dn = grad_j * n;
+                        const double ni = (di < dim ? n[di] : 0.0);
+                        const double nj = (dj < dim ? n[dj] : 0.0);
+
+                        cell_matrix(i,j) +=
+                            beta_B *
+                            ni * nj *
+                            dphi_i_dn *
+                            dphi_j_dn *
+                            fe_face_values.JxW(q);
+                    }
                 }
+            }
+        }
+        /*
+           for (unsigned int face_number=0; face_number<GeometryInfo<dim>::faces_per_cell; ++face_number)
+           if (cell->face(face_number)->at_boundary() && !mhdeq->isDiagonal()){
+           fe_face_values.reinit(cell, face_number);
+        //                 fes_face_values.reinit(cells, face_number);
+
+        fe_face_values.get_function_values(old_solution, old_svf);
+        fe_face_values.get_function_gradients(old_solution, old_sgf);
+        fe_face_values.get_function_values(lin_solution, lin_svf);
+        fe_face_values.get_function_gradients(lin_solution, lin_sgf);
+        for(int i=0; i<=mhdeq->DIRK.stage; i++){
+        fe_face_values.get_function_values(DIRK[i], *(pVecVecf[2+i]));
+        fe_face_values.get_function_gradients(DIRK[i], *(pVecTenf[2+i]));
+        }
                 
                 mhdeq->rhs.vector_value_list(fe_face_values.get_quadrature_points(),
                                             rhs_values);
@@ -550,6 +673,7 @@ namespace mhd
                   }  // end of i
                 }  // end of q_point
             } // end of boundary
+            */
         //}  // no linearization condition
 
         // The transfer from local degrees of freedom into the global matrix
@@ -570,26 +694,84 @@ namespace mhd
   template <int dim>
   unsigned int MHDProblem<dim>::solve()
   {
+    static unsigned int soverMethod = 0; 
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "solve");
 #endif
+    
     SolverControl solver_control(CGMmaxIt, CGMprec); // 1000, 1e-14
-    
-    LA::SolverCG solver(solver_control);//, mpi_communicator);
-    
-    //LA::MPI::PreconditionAMG preconditioner;
-    //LA::MPI::PreconditionAMG::AdditionalData data;
-    
-    LA::MPI::PreconditionJacobi preconditioner;
-    LA::MPI::PreconditionJacobi::AdditionalData data;
+    switch(soverMethod){
+    case 0:
+        try{
+          LA::SolverCG solver(solver_control);
+          LA::MPI::PreconditionJacobi preconditioner;
+          LA::MPI::PreconditionJacobi::AdditionalData jacobi_data;
 #ifdef USE_PETSC_LA
     //data.symmetric_operator = true;
-#else
-    /* Trilinos defaults are good */
 #endif
-    preconditioner.initialize(system_matrix, data);
-    solver.solve (system_matrix, distributed_solution, system_rhs,
-                  preconditioner);
+          jacobi_data.omega = 1.1; // Relaxation factor
+          preconditioner.initialize(system_matrix, jacobi_data);
+          solver.solve (system_matrix, distributed_solution, system_rhs,
+                    preconditioner);
+          break;
+        }catch (const std::exception &e)
+        {
+            soverMethod=1;
+            pcout << "WARN: Jacobi preconditioner: " << e.what() << std::endl;
+        }
+    case 1:
+        try{
+          LA::SolverCG solver(solver_control);
+          TrilinosWrappers::PreconditionILU preconditioner;
+          TrilinosWrappers::PreconditionILU::AdditionalData ilu_data;
+          preconditioner.initialize(system_matrix, ilu_data);
+          solver.solve (system_matrix, distributed_solution, system_rhs,
+                    preconditioner);
+          break;
+        }catch (const std::exception &e)
+        {
+            soverMethod=2;
+            pcout << "WARN: ILU preconditioner: "<< e.what() << std::endl;
+        }
+    case 2:
+        try{
+          LA::SolverCG solver(solver_control);
+          TrilinosWrappers::PreconditionAMG preconditioner;
+          TrilinosWrappers::PreconditionAMG::AdditionalData amg_data;
+          amg_data.elliptic = true;
+          amg_data.smoother_sweeps = 2;
+          amg_data.aggregation_threshold = 0.02;
+          preconditioner.initialize(system_matrix, amg_data);
+          solver.solve (system_matrix, distributed_solution, system_rhs,
+                    preconditioner);
+          break;
+        }catch (const std::exception &e)
+        {
+            soverMethod=3;
+            pcout << "WARN: AMG preconditioner: "<< e.what() << std::endl;
+        }
+    case 3:
+        try{
+          TrilinosWrappers::SolverGMRES::AdditionalData gmres_data;
+          TrilinosWrappers::SolverGMRES solver(solver_control, gmres_data);
+          TrilinosWrappers::PreconditionILU preconditioner;
+          TrilinosWrappers::PreconditionILU::AdditionalData ilu_data;
+          preconditioner.initialize(system_matrix, ilu_data);
+          solver.solve (system_matrix, distributed_solution, system_rhs,
+                    preconditioner);
+          break;
+        }catch (const std::exception &e)
+        {
+            pcout << "WARN: GMRES solver failed: " << e.what()
+                << "prec: " << CGMprec << std::endl;
+            CGMprec*=10; // try to reduce precision
+            if (CGMprec>1e-8) throw;
+            soverMethod=0;
+            return solve();
+        }
+    default:
+        throw std::runtime_error("Unknown solverMethod encountered");
+    }
 
     constraints.distribute(distributed_solution);
     
@@ -626,6 +808,7 @@ namespace mhd
     setup_system();
     pcout << "   initial mesh, ndofs: "<< dof_handler.n_dofs() << std::endl;
     
+    auto last_n_dofs=dof_handler.n_dofs();
     pcout<<"Refine gradients in initial conditions..."<<std::endl;
     for(unsigned int i=0;i<initRefin;i++){ // 5
       project_initial_conditions();
@@ -636,6 +819,8 @@ namespace mhd
       refine_grid_rule();
       pcout << "   "<<i<<". initial refinement, ndofs: "
                   << dof_handler.n_dofs() << std::endl;
+      if (last_n_dofs==dof_handler.n_dofs()) break;
+      last_n_dofs=dof_handler.n_dofs();
     }
     pcout << "   Number of active cells:       "
                   << triangulation.n_active_cells()<< std::endl;

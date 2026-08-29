@@ -460,7 +460,7 @@ namespace mhd
           sum[k]+=A[d][k][l]*(*G[0])[l][d];
     
     // Add resistivity as explicit terms from k-iteration
-    switch(dim){
+    /*switch(dim){
       case 3:
           sum2[4]-=-ETA * (*G[1])[9][2];
           sum2[5]-= ETA * (*G[1])[8][2];
@@ -486,7 +486,7 @@ namespace mhd
                    +Sl[9] * (*G[1])[6][0]
                    +Sl[6] * (*G[1])[9][0]
                    -Sl[5] * (*G[1])[10][0] ) *2*ETA;
-    }
+    }*/
   
     dtth=-dt*theta;
     dtoth=dt*(1.0-theta);
@@ -666,15 +666,12 @@ namespace mhd
     newdt=Utilities::MPI::min(newdt,mpi_communicator);
     vmax=Utilities::MPI::max(vmax,mpi_communicator);
   }*/
+ 
   
   template <int dim>
-  void MHDequations<dim>::checkDt()
+  double MHDequations<dim>::getVma()
   {
     double buf,p,a,vlc,cf,B2,iRh,iRh2;
-    
-    newdt=1e99;
-    vmax=0.0;
-    
     const Vector<double>& Sl=*V[1]; // State vector from lin. it.
     iRh=1.0/Sl[0];
     iRh2=iRh*iRh;
@@ -696,10 +693,27 @@ namespace mhd
     else vlc=Sl[3]*iRh-cf;
     buf+=vlc*vlc;
     
-    vlc=sqrt(buf); // fast magnetoacustic wave speed
+    return sqrt(buf); // fast magnetoacustic wave speed
+  }
+
+  
+  template <int dim>
+  double MHDequations<dim>::getEtaDt()
+  {
+    return CFL*hmin*hmin/(4.0*ETA);  // 8 is orig
+  }
+
+  template <int dim>
+  void MHDequations<dim>::checkDt()
+  {
+    double buf,vlc;
+    
+    newdt=1e99;
+    vlc=getVma();
+    
     buf = CFL*hmin/vlc;
     if (buf<newdt) newdt = buf;  // use minimum dt
-    buf = CFL*hmin*hmin/(2.0*ETA);  // 8 is orig
+    buf = getEtaDt();
     if (buf<newdt) newdt = buf;  // use minimum dt for resistivity
     if (vlc>vmax) vmax=vlc;
 
@@ -730,6 +744,12 @@ namespace mhd
   {
     vmax=Utilities::MPI::max(vmax,mpi_communicator);
     return vmax;
+  }
+ 
+  template <int dim>
+  double MHDequations<dim>::getEta()
+  {
+    return ETA;
   }
   
   template <int dim>

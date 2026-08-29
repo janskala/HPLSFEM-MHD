@@ -83,9 +83,12 @@ namespace mhd
     void setNewDt();
     double* getWeights();
     double getDt();
+    double getVma();
+    double getEtaDt();
     void setMinh(double minh);
     void setDt(double);
     double getVmax();
+    double getEta();
     double getEtaMax();
     double getEta(const Vector<double>& V) {return  (this->*setEta)(V);};
     void useNRLinearization(bool);

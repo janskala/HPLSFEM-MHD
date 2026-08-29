@@ -94,54 +94,86 @@ namespace mhd
   }
   
   template <int dim>
-  void MHDProblem<dim>::setShockSmoothCoef()
-  {
-    // trasfer solution from old mesh to the new one
+    void MHDProblem<dim>::setShockSmoothCoef()
+    {
 #ifdef USE_TIMER
-    TimerOutput::Scope t(computing_timer, "set Shock Smooth Coef");
+      TimerOutput::Scope t(computing_timer, "set Shock Smooth Coef");
 #endif
-    double max[Nv], min[Nv];
-    
-    QGaussLobatto<dim> quadrature(FEO+1);// QGaussLobatto<dim>  -- qps are in interpolation points
-    FEValues<dim> fe_values(fe, quadrature, update_values | update_gradients | update_quadrature_points);
-    
-    const unsigned int n_q_points    = fe_values.n_quadrature_points;
-    //const unsigned int n_f_q_points  = face_quadrature_formula.size();
-    
-    std::vector<Vector<double> > values(n_q_points, Vector<double>(Nv));
-    std::vector<std::vector<Tensor<1,dim> > >  gadients(n_q_points,
-                                        std::vector<Tensor<1,dim> > (Nv));
-    
-    typename DoFHandler<dim>::active_cell_iterator
-    cell = dof_handler.begin_active(),
-    endc = dof_handler.end();
-    unsigned int cellNo=0;
-    for(; cell!=endc; ++cell,++cellNo)
-        if(cell->is_locally_owned()){
-            fe_values.reinit(cell);
 
-            fe_values.get_function_values(solution, values);
-            fe_values.get_function_gradients(solution, gadients);
+      QGaussLobatto<dim> quadrature(FEO+1);
+      FEValues<dim> fe_values(fe, quadrature,
+          update_values | update_gradients | update_quadrature_points /*| update_JxW_values*/);
 
-            for(unsigned int l=1; l<Nv; l++){
-                max[l]=-9e99;
-                min[l]=9e99;
-            } 
+      const unsigned int n_q_points = fe_values.n_quadrature_points;
 
-            for(unsigned int point=0; point<n_q_points; ++point)
-                for(unsigned int l=1; l<Nv; l++){
-                    min[l]=std::min(min[l],values[point][l]);
-                    max[l]=std::max(max[l],values[point][l]);
-                }
+      std::vector<Vector<double>> values(n_q_points, Vector<double>(Nv));
+      std::vector<std::vector<Tensor<1,dim>>> gradients(n_q_points,
+          std::vector<Tensor<1,dim>>(Nv));
 
-            float grad=-9e99;
-            for(unsigned int l=1; l<7; l++){
-                double hlp=std::log(1.0+std::fabs(max[l]-min[l]))*std::pow(1.0+cell->diameter(),1);
-                if (hlp>grad) grad=hlp; // maximum on cell
-            }
+      typename DoFHandler<dim>::active_cell_iterator cell = dof_handler.begin_active(),
+               endc = dof_handler.end();
 
-            shockIndicator[cellNo]=grad;
-        }
-  }
+      unsigned int cellNo=0;
+      for (; cell != endc; ++cell,++cellNo)
+      {
+        if (!cell->is_locally_owned()) continue; // only process locally owned cells (but keep idx for correct indexing)
+
+        const double hK = cell->diameter();
+        fe_values.reinit(cell);
+
+        fe_values.get_function_values(solution, values);
+        fe_values.get_function_gradients(solution, gradients);
+
+        /*double norm_rho = 0.0;
+        double norm_pi  = 0.0;
+        double norm_B   = 0.0;
+        double norm_J   = 0.0;*/
+        double max_rho  = 0.0;
+        double max_pi  = 0.0;
+        double max_B   = 0.0;
+        double max_J   = 0.0;
+        double min_pi  = 1e99;
+        double min_B   = 1e99;
+        double min_J   = 1e99;
+        double min_rho   = 1e99;
+
+        for (unsigned int q = 0; q < n_q_points; ++q)
+        {
+          //const double Jxw = fe_values.JxW(q);
+
+          const double rho_q = values[q][0];
+          //norm_rho += rho_q * rho_q;// * Jxw;
+          max_rho = std::max(max_rho,rho_q);
+          min_rho = std::min(min_rho,rho_q);
+
+          const double pi0 = values[q][1], pi1 = values[q][2], pi2 = values[q][3];
+          double pow2=pi0*pi0 + pi1*pi1 + pi2*pi2;
+          //norm_pi += (pow2);// * Jxw;
+          max_pi = std::max(max_pi,pow2);
+          min_pi = std::min(min_pi,pow2);
+
+          const double B0 = values[q][4], B1 = values[q][5], B2 = values[q][6];
+          pow2 = B0*B0 + B1*B1 + B2*B2;
+          //norm_B += (pow2);// * Jxw;
+          max_B = std::max(max_B,pow2);
+          min_B = std::min(min_B,pow2);
+
+          const double J0 = values[q][8], J1 = values[q][9], J2 = values[q][10];
+          pow2 = J0*J0 + J1*J1 + J2*J2;
+          //norm_J += (pow2);// * Jxw;
+          max_J = std::max(max_J,pow2);
+          min_J = std::min(min_J,pow2);
+        } // q loop
+
+        // avoid division by zero and compute sensors
+        const double Srho = (max_rho - min_rho) * hK;
+        const double Spi  = std::sqrt(max_pi-min_pi) * hK;
+        const double SB   = std::sqrt(max_B-min_B) * hK;
+        const double SJ   = std::sqrt(max_J-min_J) * hK;
+
+        const double Smax = std::max({Srho, Spi, SB, 4*SJ});
+        shockIndicator[cellNo] = std::log(1.0 + Smax);
+      } // cell loop
+    }
 
 } // end of namespace mhd
