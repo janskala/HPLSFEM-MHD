@@ -88,6 +88,7 @@ namespace mhd
     setup_system();  // resize vectors
     
     solution_transfer.interpolate(distributed_solution);
+    project_magnetic_field_after_transfer(solution);
     
     solution=distributed_solution;
     //old_solution=solution;
@@ -176,4 +177,152 @@ namespace mhd
       } // cell loop
     }
 
+  template <int dim>
+  void
+  MHDProblem<dim>::project_magnetic_field_after_transfer(LA::MPI::Vector &Bstar)
+  {
+  #ifdef USE_TIMER
+      TimerOutput::Scope t(computing_timer,
+                           "magnetic field projection");
+  #endif
+  
+      constexpr unsigned int B0 = 4; // Bx, By, Bz
+  
+      const unsigned int dofs_per_cell = fe.dofs_per_cell;
+      const unsigned int n_q =
+          QGauss<dim>(fe.degree + 1).size();
+  
+      QGauss<dim> quadrature(fe.degree + 1);
+      UpdateFlags flags = update_values | update_gradients | update_JxW_values | update_normal_vectors;
+      FEValues<dim> fe_values(fe, quadrature, flags);
+  
+      // Build constraints
+      IndexSet locally_relevant_dofs;
+      DoFTools::extract_locally_relevant_dofs( dof_handler, locally_relevant_dofs);
+      constraints.clear();
+      constraints.reinit( dof_handler.locally_owned_dofs(), locally_relevant_dofs);
+      // Hanging-node constraints from AMR.
+      DoFTools::make_hanging_node_constraints(dof_handler, constraints);
+      constraints.close();
+      
+      // Build distributed sparsity pattern
+      DynamicSparsityPattern dsp( locally_relevant_dofs);
+      DoFTools::make_sparsity_pattern( dof_handler, dsp, constraints,  /*keep_constrained_dofs =*/ false);
+      SparsityTools::distribute_sparsity_pattern(dsp, dof_handler.locally_owned_dofs(), mpi_communicator, locally_relevant_dofs);
+      
+      // Initialize projection matrix
+      projection_matrix.reinit(
+          dof_handler.locally_owned_dofs(),
+          dof_handler.locally_owned_dofs(),
+          dsp,
+          mpi_communicator);
+
+      LA::MPI::Vector rhs;
+      LA::MPI::Vector delta_B;
+      rhs.reinit(dof_handler.locally_owned_dofs(), mpi_communicator);
+      delta_B.reinit(dof_handler.locally_owned_dofs(), mpi_communicator);
+  
+      // Local objects
+      FullMatrix<double>                   cell_matrix(dofs_per_cell, dofs_per_cell);
+      Vector<double>                       cell_rhs(dofs_per_cell);
+      std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
+      std::vector<Vector<double>>          values(n_q, Vector<double>(fe.n_components()));
+      std::vector<std::vector<Tensor<1,dim>>>  gradients(n_q, std::vector<Tensor<1,dim>>(fe.n_components()));
+  
+      // Assembly
+      for (const auto &cell : dof_handler.active_cell_iterators())
+      {
+          if (!cell->is_locally_owned()) continue;
+  
+          fe_values.reinit(cell);
+          // Projection parameters
+          // Controls removal of interpolation-generated div(B).
+          // Small value is intentional:
+          // we do NOT want this operation to diffuse the current sheet.
+          const double h = cell->diameter();
+          const double lambda_div = 0.01 * h * h;
+
+          cell_matrix = 0.0;
+          cell_rhs    = 0.0;
+  
+          // Interpolated field B*
+          fe_values.get_function_values(Bstar, values);
+  
+          // Gradients of all components
+          fe_values.get_function_gradients(Bstar, gradients);
+ 
+          for (unsigned int i = 0; i < dofs_per_cell; ++i) {
+              const unsigned int ci = fe.system_to_component_index(i).first;
+              if (ci < B0 || ci >= B0 + dim) cell_matrix(i,i) = 1.0;
+          }
+
+          // Local div(B*)
+          std::vector<double> divB(n_q, 0.0);
+          for (unsigned int q = 0; q < n_q; ++q)
+              for (unsigned int d = 0; d < dim; ++d)
+                  divB[q] += gradients[q][B0 + d][d];
+  
+          // Local projection
+          // Only magnetic components 4..6 participate.
+          for (unsigned int q = 0; q < n_q; ++q){
+              const double JxW = fe_values.JxW(q);
+          
+              for (unsigned int i = 0; i < dofs_per_cell; ++i)
+              {
+                  const unsigned int ci = fe.system_to_component_index(i).first;
+                  if (ci < B0 || ci >= B0 + dim) continue;
+          
+                  const unsigned int di = ci - B0;
+                  const Tensor<1,dim> grad_i = fe_values.shape_grad(i,q);
+          
+                  const double div_phi_i = grad_i[di];
+                  const double phi_i = fe_values.shape_value(i,q);
+          
+                  for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                  {
+                      const unsigned int cj = fe.system_to_component_index(j).first;
+                      if (cj < B0 || cj >= B0 + dim) continue;
+                      const unsigned int dj = cj - B0;
+                      const Tensor<1,dim> grad_j = fe_values.shape_grad(j,q);
+          
+                      const double div_phi_j = grad_j[dj];
+                      const double phi_j = fe_values.shape_value(j,q);
+          
+                      cell_matrix(i,j) +=
+                          (phi_i * phi_j
+                           + lambda_div * div_phi_i * div_phi_j)
+                          * JxW;
+                  }
+          
+                  cell_rhs(i) += -lambda_div * divB[q] * div_phi_i * JxW;
+              }
+          }
+          cell->get_dof_indices(local_dof_indices);
+
+          constraints.distribute_local_to_global(
+              cell_matrix,
+              cell_rhs,
+              local_dof_indices,
+              projection_matrix,
+              rhs);
+      }
+  
+      projection_matrix.compress(VectorOperation::add);
+      rhs.compress(VectorOperation::add);
+  
+      // Solve projection system
+      const double rhs_norm = rhs.l2_norm();
+      if (rhs_norm < 1e-14) return;
+
+      SolverControl solver_control( 200, std::max(1e-14, 1e-8 * rhs_norm));
+      LA::SolverCG solver( solver_control);
+      LA::MPI::PreconditionJacobi preconditioner;
+      preconditioner.initialize(projection_matrix);
+      solver.solve(projection_matrix, delta_B, rhs, preconditioner);
+
+      // Apply correction
+      // delta_B contains only magnetic DoFs.
+      Bstar += delta_B;
+      Bstar.compress(VectorOperation::add);
+  }
 } // end of namespace mhd

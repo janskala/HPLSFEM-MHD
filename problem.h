@@ -94,6 +94,7 @@ namespace mhd
     void refine_grid_rule();
     void setShockSmoothCoef();
     void transfer_solution();
+    void project_magnetic_field_after_transfer(LA::MPI::Vector&);
     void output_results(const unsigned int cycle, const double time);
     void project_initial_conditions();  // implemented in initcon.cc
     void project_init_cnd_vecpot();     // implemented in initcon.cc
@@ -123,7 +124,8 @@ namespace mhd
 //     IndexSet             local_dofs;  // eta dofs
 //     IndexSet             local_relevant_dofs;  // eta
 
-    LA::MPI::SparseMatrix   system_matrix;
+    LA::MPI::SparseMatrix system_matrix;
+    LA::MPI::SparseMatrix projection_matrix;  // TODO: only B
 
     LA::MPI::Vector*      DIRK;  // Diagonal Implicit Runge-Kutta y_1 ... y_4 (up to 4th stage)
     LA::MPI::Vector       solution;
