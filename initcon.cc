@@ -112,8 +112,8 @@ namespace mhd
     v(4)=4e-2*yy*exp(-(xx*xx+yy*yy)/8.0); // B
     v(5)=std::tanh(xx)-4e-2*xx*exp(-(xx*xx+yy*yy)/8.0);
     v(6)=0.0;
-    pressure=0.05+1.0-v(5)*v(5);
-    v(7)=pressure/(this->GAMMA-1.0)+v(5)*v(5)+v(1)*v(1); // U
+    pressure=0.05+1.0-0.5*(v(4)*v(4)+v(5)*v(5));
+    v(7)=pressure/(this->GAMMA-1.0)+0.5*(v(5)*v(5)+v(4)*v(4))+0.5*(v(1)*v(1)); // U
     v(8)=0.0;  // J
     v(9)=0.0;
     v(10)=1.0/(std::cosh(xx)*std::cosh(xx));
@@ -380,8 +380,8 @@ namespace mhd
     v[5]=B_loc[1];                  // magnetic field
     v[6]=B_loc[2];
     // energy density
-    v[7]=pressure/(this->GAMMA-1.0)+
-              v[4]*v[4]+v[5]*v[5]+v[6]*v[6];
+    v[7]=pressure/(this->GAMMA-1.0)+.5*(
+              v[4]*v[4]+v[5]*v[5]+v[6]*v[6] );
     
     v[8]=0.0;                    
     v[9]=0.0;                          // current density

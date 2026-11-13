@@ -10,10 +10,10 @@
 NotebookFileLineBreakTest
 NotebookFileLineBreakTest
 NotebookDataPosition[       158,          7]
-NotebookDataLength[     38969,       1132]
-NotebookOptionsPosition[     37363,       1100]
-NotebookOutlinePosition[     37771,       1116]
-CellTagsIndexPosition[     37728,       1113]
+NotebookDataLength[     35371,       1036]
+NotebookOptionsPosition[     34238,       1009]
+NotebookOutlinePosition[     34649,       1025]
+CellTagsIndexPosition[     34606,       1022]
 WindowFrame->Normal*)
 
 (* Beginning of Notebook Content *)
@@ -35,22 +35,66 @@ Cell[BoxData[
   RowBox[{"(*", 
    RowBox[{
     RowBox[{"11", " ", "state", " ", "variables"}], ";", 
-    RowBox[{"3", " ", "vector", " ", "components"}], ";", 
-    RowBox[{"2", 
-     RowBox[{"D", "/", "2.5"}], "D", " ", "or", " ", "3", "D"}]}], "*)"}], 
+    RowBox[{"3", " ", "spatial", " ", "dimensions"}]}], "*)"}], 
+  RowBox[{"(*", 
+   RowBox[{
+   "Exports", " ", "exactly", " ", "four", " ", "flat", " ", "Mathematica", 
+    " ", "InputForm", " ", "files"}], "*)"}], 
   RowBox[{"(*", " ", 
    RowBox[{
     RowBox[{
     "===", "===", "===", "===", "===", "===", "===", "===", "===", "===", "===",
       "===", "===", "===", "===", "===", "===", "===", "===", "===", "==="}], 
-    "="}], "*)"}], "\[IndentingNewLine]", 
+    "="}], "*)"}], 
   RowBox[{
    RowBox[{
-    RowBox[{"ClearAll", "[", "\"\<Global`*\>\"", "]"}], ";"}], 
-   "\[IndentingNewLine]", "\n", 
+    RowBox[{"ClearAll", "[", "\"\<Global`*\>\"", "]"}], ";"}], "\n", 
+   "\[IndentingNewLine]", 
+   RowBox[{
+    RowBox[{"nvar", "=", "11"}], ";"}], "\n", 
+   RowBox[{
+    RowBox[{"ndim", "=", "3"}], ";"}], "\n", 
+   RowBox[{
+    RowBox[{"outputDir", "=", "\"\<.\>\""}], ";"}], "\[IndentingNewLine]", 
+   "\[IndentingNewLine]", 
    RowBox[{"(*", 
-    RowBox[{"--", 
+    RowBox[{
      RowBox[{"--", 
+      RowBox[{"--", 
+       RowBox[{"--", 
+        RowBox[{"--", 
+         RowBox[{"--", 
+          RowBox[{"--", 
+           RowBox[{"--", 
+            RowBox[{"--", 
+             RowBox[{"--", 
+              RowBox[{"--", 
+               RowBox[{"--", "State"}]}]}]}]}]}]}]}]}]}]}], " ", 
+     RowBox[{
+      RowBox[{
+       RowBox[{
+        RowBox[{
+         RowBox[{
+          RowBox[{
+           RowBox[{
+            RowBox[{
+             RowBox[{
+              RowBox[{
+               RowBox[{
+                RowBox[{
+                 RowBox[{"variables", "--"}], "--"}], "--"}], "--"}], "--"}], 
+             "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}]}],
+     "*)"}], "\n", "\[IndentingNewLine]", 
+   RowBox[{
+    RowBox[{"q", "=", 
+     RowBox[{"{", 
+      RowBox[{
+      "rho", ",", "pi1", ",", "pi2", ",", "pi3", ",", "b1", ",", "b2", ",", 
+       "b3", ",", "energyU", ",", "j1", ",", "j2", ",", "j3"}], "}"}]}], 
+    ";"}], "\[IndentingNewLine]", "\[IndentingNewLine]", 
+   RowBox[{"(*", 
+    RowBox[{
+     RowBox[{
       RowBox[{"--", 
        RowBox[{"--", 
         RowBox[{"--", 
@@ -61,67 +105,7 @@ Cell[BoxData[
              RowBox[{"--", 
               RowBox[{"--", 
                RowBox[{"--", 
-                RowBox[{"--", 
-                 RowBox[{
-                  RowBox[{
-                   RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{"Configuration", "--"}], "--"}], "--"}], "--"}], 
-                    "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
-                  "--"}]}]}]}]}]}]}]}]}]}]}]}]}]}], "*)"}], 
-   "\[IndentingNewLine]", "\[IndentingNewLine]", 
-   RowBox[{
-    RowBox[{"nvar", "=", "11"}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"ndim", "=", "3"}], ";"}], "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{"q", "=", 
-     RowBox[{"{", 
-      RowBox[{
-      "rho", ",", "pi1", ",", "pi2", ",", "pi3", ",", "b1", ",", "b2", ",", 
-       "b3", ",", "energyU", ",", "j1", ",", "j2", ",", "j3"}], "}"}]}], 
-    ";"}], "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{"pi", "=", 
-     RowBox[{"q", "[", 
-      RowBox[{"[", 
-       RowBox[{"2", ";;", "4"}], "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"b", "=", 
-     RowBox[{"q", "[", 
-      RowBox[{"[", 
-       RowBox[{"5", ";;", "7"}], "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"j", "=", 
-     RowBox[{"q", "[", 
-      RowBox[{"[", 
-       RowBox[{"9", ";;", "11"}], "]"}], "]"}]}], ";"}], 
-   "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{"eps", "=", 
-     RowBox[{"LeviCivitaTensor", "[", "3", "]"}]}], ";"}], 
-   "\[IndentingNewLine]", "\[IndentingNewLine]", 
-   RowBox[{"(*", 
-    RowBox[{
-     RowBox[{"--", 
-      RowBox[{"--", 
-       RowBox[{"--", 
-        RowBox[{"--", 
-         RowBox[{"--", 
-          RowBox[{"--", 
-           RowBox[{"--", 
-            RowBox[{"--", 
-             RowBox[{"--", 
-              RowBox[{"--", 
-               RowBox[{"-", "Physical"}]}]}]}]}]}]}]}]}]}]}], " ", 
-     RowBox[{
+                RowBox[{"--", "Intermediate"}]}]}]}]}]}]}]}]}]}]}], " ", 
       RowBox[{
        RowBox[{
         RowBox[{
@@ -130,13 +114,8 @@ Cell[BoxData[
            RowBox[{
             RowBox[{
              RowBox[{
-              RowBox[{"intermediates", "--"}], "--"}], "--"}], "--"}], "--"}],
-           "--"}], "--"}], "--"}], "--"}], "--"}]}], "*)"}], "\n", 
-   RowBox[{"(*", 
-    RowBox[{
-    "Keep", " ", "these", " ", "symbols", " ", "independent", " ", "during", 
-     " ", 
-     RowBox[{"differentiation", "."}]}], "*)"}], "\[IndentingNewLine]", 
+              RowBox[{"variables", "--"}], "--"}], "--"}], "--"}], "--"}], 
+          "--"}], "--"}], "--"}], "--"}]}], "-"}], "*)"}], "\n", 
    "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{"z", "=", 
@@ -144,7 +123,7 @@ Cell[BoxData[
       RowBox[{
       "invRhoS", ",", "kinS", ",", "magS", ",", "pressS", ",", "vxS", ",", 
        "vyS", ",", "vzS", ",", "ec1S", ",", "ec2S", ",", "ec3S"}], "}"}]}], 
-    ";"}], "\[IndentingNewLine]", "\n", 
+    ";"}], "\n", "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{"zDefinitions", "=", 
      RowBox[{"{", 
@@ -152,79 +131,100 @@ Cell[BoxData[
        RowBox[{"1", "/", "rho"}], ",", 
        RowBox[{
         RowBox[{"(", 
-         RowBox[{"pi", ".", "pi"}], ")"}], "/", "rho"}], ",", 
+         RowBox[{
+          RowBox[{"pi1", "^", "2"}], "+", 
+          RowBox[{"pi2", "^", "2"}], "+", 
+          RowBox[{"pi3", "^", "2"}]}], ")"}], "/", "rho"}], ",", 
+       RowBox[{
+        RowBox[{"b1", "^", "2"}], "+", 
+        RowBox[{"b2", "^", "2"}], "+", 
+        RowBox[{"b3", "^", "2"}]}], ",", 
        RowBox[{
         RowBox[{"(", 
-         RowBox[{"b", ".", "b"}], ")"}], "/", "2"}], ",", 
-       RowBox[{
-        RowBox[{"(", 
-         RowBox[{"gamma", "-", "1"}], ")"}], "*", 
+         RowBox[{"GAMMA", "-", "1"}], ")"}], " ", 
         RowBox[{"(", 
          RowBox[{"energyU", "-", 
           RowBox[{
            RowBox[{"(", 
-            RowBox[{"pi", ".", "pi"}], ")"}], "/", "rho"}], "-", 
+            RowBox[{
+             RowBox[{"pi1", "^", "2"}], "+", 
+             RowBox[{"pi2", "^", "2"}], "+", 
+             RowBox[{"pi3", "^", "2"}]}], ")"}], "/", 
+           RowBox[{"(", 
+            RowBox[{"2", " ", "rho"}], ")"}]}], "-", 
           RowBox[{
            RowBox[{"(", 
-            RowBox[{"b", ".", "b"}], ")"}], "/", "2"}]}], ")"}]}], ",", 
+            RowBox[{
+             RowBox[{"b1", "^", "2"}], "+", 
+             RowBox[{"b2", "^", "2"}], "+", 
+             RowBox[{"b3", "^", "2"}]}], ")"}], "/", "2"}]}], ")"}]}], ",", 
        RowBox[{"pi1", "/", "rho"}], ",", 
        RowBox[{"pi2", "/", "rho"}], ",", 
        RowBox[{"pi3", "/", "rho"}], ",", 
+       RowBox[{"(*", 
+        RowBox[{"Eideal", "=", 
+         RowBox[{
+          RowBox[{"-", "v"}], " ", "x", " ", "B"}]}], "*)"}], 
        RowBox[{
         RowBox[{"(", 
          RowBox[{
-          RowBox[{"pi2", "*", "b3"}], "-", 
-          RowBox[{"pi3", "*", "b2"}]}], ")"}], "/", "rho"}], ",", 
+          RowBox[{"pi3", " ", "b2"}], "-", 
+          RowBox[{"pi2", " ", "b3"}]}], ")"}], "/", "rho"}], ",", 
        RowBox[{
         RowBox[{"(", 
          RowBox[{
-          RowBox[{"pi3", "*", "b1"}], "-", 
-          RowBox[{"pi1", "*", "b3"}]}], ")"}], "/", "rho"}], ",", 
+          RowBox[{"pi1", " ", "b3"}], "-", 
+          RowBox[{"pi3", " ", "b1"}]}], ")"}], "/", "rho"}], ",", 
        RowBox[{
         RowBox[{"(", 
          RowBox[{
-          RowBox[{"pi1", "*", "b2"}], "-", 
-          RowBox[{"pi2", "*", "b1"}]}], ")"}], "/", "rho"}]}], "}"}]}], ";"}],
+          RowBox[{"pi2", " ", "b1"}], "-", 
+          RowBox[{"pi1", " ", "b2"}]}], ")"}], "/", "rho"}]}], "}"}]}], ";"}],
     "\n", "\[IndentingNewLine]", 
    RowBox[{"(*", 
-    RowBox[{"Named", " ", "components"}], "*)"}], "\[IndentingNewLine]", 
-   RowBox[{
-    RowBox[{"invRho", "=", 
-     RowBox[{"z", "[", 
-      RowBox[{"[", "1", "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"kineticEnergy", "=", 
-     RowBox[{"z", "[", 
-      RowBox[{"[", "2", "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"magneticEnergy", "=", 
-     RowBox[{"z", "[", 
-      RowBox[{"[", "3", "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"pressure", "=", 
-     RowBox[{"z", "[", 
-      RowBox[{"[", "4", "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"velocity", "=", 
-     RowBox[{"z", "[", 
-      RowBox[{"[", 
-       RowBox[{"5", ";;", "7"}], "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"idealElectricField", "=", 
-     RowBox[{"z", "[", 
-      RowBox[{"[", 
-       RowBox[{"8", ";;", "10"}], "]"}], "]"}]}], ";"}], "\n", 
+    RowBox[{
+     RowBox[{
+      RowBox[{"--", 
+       RowBox[{"--", 
+        RowBox[{"--", 
+         RowBox[{"--", 
+          RowBox[{"--", 
+           RowBox[{"--", 
+            RowBox[{"--", 
+             RowBox[{"--", 
+              RowBox[{"--", 
+               RowBox[{"--", 
+                RowBox[{"--", "Total"}]}]}]}]}]}]}]}]}]}]}], " ", "electric", 
+      " ", 
+      RowBox[{
+       RowBox[{
+        RowBox[{
+         RowBox[{
+          RowBox[{
+           RowBox[{
+            RowBox[{
+             RowBox[{
+              RowBox[{
+               RowBox[{"field", "--"}], "--"}], "--"}], "--"}], "--"}], 
+           "--"}], "--"}], "--"}], "--"}], "--"}]}], "-"}], "*)"}], 
    "\[IndentingNewLine]", 
    RowBox[{"(*", 
-    RowBox[{
-     RowBox[{"Resistive", " ", "electric", " ", "field", " ", 
-      RowBox[{"convention", ":", "E_total"}]}], "=", 
-     RowBox[{"E_ideal", "+", 
+    RowBox[{"E", "=", 
+     RowBox[{
+      RowBox[{
+       RowBox[{"-", "v"}], " ", "x", " ", "B"}], "+", 
       RowBox[{"eta", " ", "J"}]}]}], "*)"}], "\[IndentingNewLine]", 
+   "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{"totalElectricField", "=", 
-     RowBox[{"idealElectricField", "+", 
-      RowBox[{"eta", "*", "j"}]}]}], ";"}], "\[IndentingNewLine]", 
+     RowBox[{"{", 
+      RowBox[{
+       RowBox[{"ec1S", "+", 
+        RowBox[{"eta", " ", "j1"}]}], ",", 
+       RowBox[{"ec2S", "+", 
+        RowBox[{"eta", " ", "j2"}]}], ",", 
+       RowBox[{"ec3S", "+", 
+        RowBox[{"eta", " ", "j3"}]}]}], "}"}]}], ";"}], "\n", 
    "\[IndentingNewLine]", 
    RowBox[{"(*", 
     RowBox[{
@@ -238,168 +238,225 @@ Cell[BoxData[
             RowBox[{"--", 
              RowBox[{"--", 
               RowBox[{"--", 
-               RowBox[{"--", 
-                RowBox[{"--", 
-                 RowBox[{"--", 
-                  RowBox[{
-                   RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{"Fluxes", "--"}], "--"}], "--"}], "--"}], "--"}], 
-                    "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
-                    "--"}], "--"}], "--"}]}]}]}]}]}]}]}]}]}]}]}]}]}], "-"}], 
-    "*)"}], "\n", 
-   RowBox[{"(*", 
-    RowBox[{
-     RowBox[{"Build", " ", "fluxes", " ", "with", " ", "placeholders"}], ",", 
-     RowBox[{"not", " ", "expanded", " ", 
-      RowBox[{"definitions", "."}]}]}], "*)"}], "\[IndentingNewLine]", 
-   "\[IndentingNewLine]", 
-   RowBox[{
-    RowBox[{
-     RowBox[{"fluxInDirection", "[", "i_Integer", "]"}], ":=", 
-     RowBox[{"Module", "[", 
+               RowBox[{"--", "Energy"}]}]}]}]}]}]}]}]}]}]}], " ", 
+     RowBox[{
       RowBox[{
-       RowBox[{"{", 
-        RowBox[{
-        "densityFlux", ",", "momentumFlux", ",", "inductionFlux", ",", 
-         "energyFlux", ",", "currentFlux"}], "}"}], ",", 
        RowBox[{
-        RowBox[{"densityFlux", "=", 
-         RowBox[{"{", 
-          RowBox[{"pi", "[", 
-           RowBox[{"[", "i", "]"}], "]"}], "}"}]}], ";", 
-        "\[IndentingNewLine]", 
-        RowBox[{"momentumFlux", "=", 
-         RowBox[{"Table", "[", 
+        RowBox[{
+         RowBox[{
           RowBox[{
            RowBox[{
             RowBox[{
-             RowBox[{"pi", "[", 
-              RowBox[{"[", "a", "]"}], "]"}], "*", 
-             RowBox[{"velocity", "[", 
-              RowBox[{"[", "i", "]"}], "]"}]}], "-", 
-            RowBox[{
-             RowBox[{"b", "[", 
-              RowBox[{"[", "a", "]"}], "]"}], "*", 
-             RowBox[{"b", "[", 
-              RowBox[{"[", "i", "]"}], "]"}]}], "+", 
-            RowBox[{
-             RowBox[{"KroneckerDelta", "[", 
-              RowBox[{"a", ",", "i"}], "]"}], "*", 
-             RowBox[{"(", 
-              RowBox[{"pressure", "+", "magneticEnergy"}], ")"}]}]}], ",", 
-           RowBox[{"{", 
-            RowBox[{"a", ",", "3"}], "}"}]}], "]"}]}], ";", 
-        "\[IndentingNewLine]", 
-        RowBox[{"inductionFlux", "=", 
-         RowBox[{"Table", "[", 
-          RowBox[{
-           RowBox[{
-            RowBox[{
-             RowBox[{"pi", "[", 
-              RowBox[{"[", "a", "]"}], "]"}], "*", 
-             RowBox[{"b", "[", 
-              RowBox[{"[", "i", "]"}], "]"}], "*", "invRho"}], "-", 
-            RowBox[{
-             RowBox[{"pi", "[", 
-              RowBox[{"[", "i", "]"}], "]"}], "*", 
-             RowBox[{"b", "[", 
-              RowBox[{"[", "a", "]"}], "]"}], "*", "invRho"}], "+", 
-            RowBox[{"eta", "*", 
-             RowBox[{"Sum", "[", 
+             RowBox[{
               RowBox[{
                RowBox[{
-                RowBox[{"eps", "[", 
-                 RowBox[{"[", 
-                  RowBox[{"a", ",", "i", ",", "k"}], "]"}], "]"}], "*", 
-                RowBox[{"j", "[", 
-                 RowBox[{"[", "k", "]"}], "]"}]}], ",", 
-               RowBox[{"{", 
-                RowBox[{"k", ",", "3"}], "}"}]}], "]"}]}]}], ",", 
-           RowBox[{"{", 
-            RowBox[{"a", ",", "3"}], "}"}]}], "]"}]}], ";", 
-        "\[IndentingNewLine]", 
-        RowBox[{"(*", 
+                RowBox[{
+                 RowBox[{
+                  RowBox[{
+                   RowBox[{"flux", "--"}], "--"}], "--"}], "--"}], "--"}], 
+               "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}],
+        "--"}], "--"}]}], "*)"}], "\[IndentingNewLine]", 
+   RowBox[{"(*", 
+    RowBox[{"F_U", "=", 
+     RowBox[{
+      RowBox[{
+       RowBox[{"(", 
+        RowBox[{"U", "+", "p", "+", 
          RowBox[{
-          RowBox[{"Energy", " ", "flux"}], ",", 
-          RowBox[{
-           RowBox[{
-           "using", " ", "the", " ", "supplied", " ", "total", " ", 
-            "electric"}], "-", 
-           RowBox[{"field", " ", 
-            RowBox[{"convention", ".", "Verify"}], " ", "this", " ", 
-            "against", " ", "the", " ", "exact", " ", "energy", " ", 
-            "equation", " ", "in", " ", "your", " ", 
-            RowBox[{"thesis", "."}]}]}]}], "*)"}], 
-        RowBox[{"energyFlux", "=", 
-         RowBox[{
-          RowBox[{
-           RowBox[{"velocity", "[", 
-            RowBox[{"[", "i", "]"}], "]"}], "*", 
-           RowBox[{"(", 
-            RowBox[{
-             RowBox[{"gamma", "*", 
-              RowBox[{"pressure", "/", 
-               RowBox[{"(", 
-                RowBox[{"gamma", "-", "1"}], ")"}]}]}], "+", 
-             "kineticEnergy"}], ")"}]}], "+", 
-          RowBox[{"2", "*", 
-           RowBox[{"Sum", "[", 
-            RowBox[{
-             RowBox[{
-              RowBox[{"eps", "[", 
-               RowBox[{"[", 
-                RowBox[{"i", ",", "k", ",", "l"}], "]"}], "]"}], "*", 
-              RowBox[{"totalElectricField", "[", 
-               RowBox[{"[", "k", "]"}], "]"}], "*", 
-              RowBox[{"b", "[", 
-               RowBox[{"[", "l", "]"}], "]"}]}], ",", 
-             RowBox[{"{", 
-              RowBox[{"k", ",", "3"}], "}"}], ",", 
-             RowBox[{"{", 
-              RowBox[{"l", ",", "3"}], "}"}]}], "]"}]}]}]}], ";", 
-        "\[IndentingNewLine]", 
-        RowBox[{"currentFlux", "=", 
-         RowBox[{"Table", "[", 
-          RowBox[{
-           RowBox[{"-", 
-            RowBox[{"Sum", "[", 
-             RowBox[{
-              RowBox[{
-               RowBox[{"eps", "[", 
-                RowBox[{"[", 
-                 RowBox[{"a", ",", "i", ",", "k"}], "]"}], "]"}], "*", 
-               RowBox[{"b", "[", 
-                RowBox[{"[", "k", "]"}], "]"}]}], ",", 
-              RowBox[{"{", 
-               RowBox[{"k", ",", "3"}], "}"}]}], "]"}]}], ",", 
-           RowBox[{"{", 
-            RowBox[{"a", ",", "3"}], "}"}]}], "]"}]}], ";", 
-        "\[IndentingNewLine]", 
-        RowBox[{"Join", "[", 
-         RowBox[{
-         "densityFlux", ",", "momentumFlux", ",", "inductionFlux", ",", 
-          RowBox[{"{", "energyFlux", "}"}], ",", "currentFlux"}], "]"}]}]}], 
-      "]"}]}], ";"}], "\[IndentingNewLine]", "\n", 
+          RowBox[{"B", ".", "B"}], "/", "2"}]}], ")"}], " ", "v"}], "-", 
+      RowBox[{
+       RowBox[{"(", 
+        RowBox[{"v", ".", "B"}], ")"}], " ", "B"}], "+", 
+      RowBox[{"eta", " ", "J", " ", "x", " ", "B"}]}]}], "*)"}], 
+   "\[IndentingNewLine]", "\[IndentingNewLine]", 
    RowBox[{
-    RowBox[{"fluxS", "=", 
+    RowBox[{"velocity", "=", 
+     RowBox[{"{", 
+      RowBox[{"vxS", ",", "vyS", ",", "vzS"}], "}"}]}], ";"}], "\n", 
+   RowBox[{
+    RowBox[{"magneticField", "=", 
+     RowBox[{"{", 
+      RowBox[{"b1", ",", "b2", ",", "b3"}], "}"}]}], ";"}], "\n", 
+   RowBox[{
+    RowBox[{"currentDensity", "=", 
+     RowBox[{"{", 
+      RowBox[{"j1", ",", "j2", ",", "j3"}], "}"}]}], ";"}], "\n", 
+   "\[IndentingNewLine]", 
+   RowBox[{
+    RowBox[{"energyFlux", "=", 
      RowBox[{"Table", "[", 
       RowBox[{
-       RowBox[{"fluxInDirection", "[", "i", "]"}], ",", 
+       RowBox[{
+        RowBox[{
+         RowBox[{"(", 
+          RowBox[{"energyU", "+", "pressS", "+", 
+           RowBox[{"magS", "/", "2"}]}], ")"}], " ", 
+         RowBox[{"velocity", "[", 
+          RowBox[{"[", "i", "]"}], "]"}]}], "-", 
+        RowBox[{
+         RowBox[{"(", 
+          RowBox[{"velocity", ".", "magneticField"}], ")"}], " ", 
+         RowBox[{"magneticField", "[", 
+          RowBox[{"[", "i", "]"}], "]"}]}], "+", 
+        RowBox[{"eta", " ", 
+         RowBox[{
+          RowBox[{"Cross", "[", 
+           RowBox[{"currentDensity", ",", "magneticField"}], "]"}], "[", 
+          RowBox[{"[", "i", "]"}], "]"}]}]}], ",", 
        RowBox[{"{", 
         RowBox[{"i", ",", "3"}], "}"}]}], "]"}]}], ";"}], 
    "\[IndentingNewLine]", "\[IndentingNewLine]", 
+   RowBox[{"(*", 
+    RowBox[{
+     RowBox[{"--", 
+      RowBox[{"--", 
+       RowBox[{"--", 
+        RowBox[{"--", 
+         RowBox[{"--", 
+          RowBox[{"--", 
+           RowBox[{"--", 
+            RowBox[{"--", 
+             RowBox[{"--", 
+              RowBox[{"--", 
+               RowBox[{"--", "Conservative"}]}]}]}]}]}]}]}]}]}]}], " ", 
+     RowBox[{
+      RowBox[{
+       RowBox[{
+        RowBox[{
+         RowBox[{
+          RowBox[{
+           RowBox[{
+            RowBox[{
+             RowBox[{
+              RowBox[{
+               RowBox[{"fluxes", "--"}], "--"}], "--"}], "--"}], "--"}], 
+           "--"}], "--"}], "--"}], "--"}], "--"}], "--"}]}], "*)"}], "\n", 
+   RowBox[{"(*", 
+    RowBox[{
+     RowBox[{"Rows", ":", 
+      RowBox[{"spatial", " ", "directions", " ", "x"}]}], ",", "y", ",", 
+     "z"}], "*)"}], "\[IndentingNewLine]", 
+   RowBox[{"(*", 
+    RowBox[{
+     RowBox[{"Columns", ":", "rho"}], ",", "pi1", ",", "pi2", ",", "pi3", ",",
+      "b1", ",", "b2", ",", "b3", ",", "U", ",", "j1", ",", "j2", ",", "j3"}],
+     "*)"}], "\[IndentingNewLine]", "\[IndentingNewLine]", 
+   RowBox[{
+    RowBox[{"fluxS", "=", 
+     RowBox[{"{", 
+      RowBox[{
+       RowBox[{"{", 
+        RowBox[{"pi1", ",", 
+         RowBox[{"(*", 
+          RowBox[{"x", "-", "momentum"}], "*)"}], 
+         RowBox[{
+          RowBox[{"-", 
+           RowBox[{"b1", "^", "2"}]}], "+", 
+          RowBox[{"magS", "/", "2"}], "+", "pressS", "+", 
+          RowBox[{"pi1", " ", "vxS"}]}], ",", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "b1"}], " ", "b2"}], "+", 
+          RowBox[{"pi2", " ", "vxS"}]}], ",", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "b1"}], " ", "b3"}], "+", 
+          RowBox[{"pi3", " ", "vxS"}]}], ",", 
+         RowBox[{"(*", 
+          RowBox[{
+           RowBox[{"Induction", ":", 
+            RowBox[{"x", " ", "direction"}]}], ";", 
+           RowBox[{"E", "=", 
+            RowBox[{
+             RowBox[{
+              RowBox[{"-", "v"}], " ", "x", " ", "B"}], "+", 
+             RowBox[{"eta", " ", "J"}]}]}]}], "*)"}], "0", ",", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "eta"}], " ", "j3"}], "+", 
+          RowBox[{"b2", " ", "invRhoS", " ", "pi1"}], "-", 
+          RowBox[{"b1", " ", "invRhoS", " ", "pi2"}]}], ",", 
+         RowBox[{
+          RowBox[{"eta", " ", "j2"}], "+", 
+          RowBox[{"b3", " ", "invRhoS", " ", "pi1"}], "-", 
+          RowBox[{"b1", " ", "invRhoS", " ", "pi3"}]}], ",", 
+         RowBox[{"(*", 
+          RowBox[{"Total", " ", "energy"}], "*)"}], 
+         RowBox[{"energyFlux", "[", 
+          RowBox[{"[", "1", "]"}], "]"}], ",", 
+         RowBox[{"(*", 
+          RowBox[{"Current", "-", 
+           RowBox[{"related", " ", "fluxes"}]}], "*)"}], "0", ",", "b3", ",", 
+         RowBox[{"-", "b2"}]}], "}"}], ",", 
+       RowBox[{"{", 
+        RowBox[{"pi2", ",", 
+         RowBox[{"(*", 
+          RowBox[{"y", "-", "momentum"}], "*)"}], 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "b1"}], " ", "b2"}], "+", 
+          RowBox[{"pi1", " ", "vyS"}]}], ",", 
+         RowBox[{
+          RowBox[{"-", 
+           RowBox[{"b2", "^", "2"}]}], "+", 
+          RowBox[{"magS", "/", "2"}], "+", "pressS", "+", 
+          RowBox[{"pi2", " ", "vyS"}]}], ",", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "b2"}], " ", "b3"}], "+", 
+          RowBox[{"pi3", " ", "vyS"}]}], ",", 
+         RowBox[{"(*", 
+          RowBox[{"Induction", ":", 
+           RowBox[{"y", " ", "direction"}]}], "*)"}], 
+         RowBox[{
+          RowBox[{"eta", " ", "j3"}], "-", 
+          RowBox[{"b2", " ", "invRhoS", " ", "pi1"}], "+", 
+          RowBox[{"b1", " ", "invRhoS", " ", "pi2"}]}], ",", "0", ",", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "eta"}], " ", "j1"}], "+", 
+          RowBox[{"b3", " ", "invRhoS", " ", "pi2"}], "-", 
+          RowBox[{"b2", " ", "invRhoS", " ", "pi3"}]}], ",", 
+         RowBox[{"(*", 
+          RowBox[{"Total", " ", "energy"}], "*)"}], 
+         RowBox[{"energyFlux", "[", 
+          RowBox[{"[", "2", "]"}], "]"}], ",", 
+         RowBox[{"-", "b3"}], ",", "0", ",", "b1"}], "}"}], ",", 
+       RowBox[{"{", 
+        RowBox[{"pi3", ",", 
+         RowBox[{"(*", 
+          RowBox[{"z", "-", "momentum"}], "*)"}], 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "b1"}], " ", "b3"}], "+", 
+          RowBox[{"pi1", " ", "vzS"}]}], ",", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "b2"}], " ", "b3"}], "+", 
+          RowBox[{"pi2", " ", "vzS"}]}], ",", 
+         RowBox[{
+          RowBox[{"-", 
+           RowBox[{"b3", "^", "2"}]}], "+", 
+          RowBox[{"magS", "/", "2"}], "+", "pressS", "+", 
+          RowBox[{"pi3", " ", "vzS"}]}], ",", 
+         RowBox[{"(*", 
+          RowBox[{"Induction", ":", 
+           RowBox[{"z", " ", "direction"}]}], "*)"}], 
+         RowBox[{
+          RowBox[{
+           RowBox[{"-", "eta"}], " ", "j2"}], "-", 
+          RowBox[{"b3", " ", "invRhoS", " ", "pi1"}], "+", 
+          RowBox[{"b1", " ", "invRhoS", " ", "pi3"}]}], ",", 
+         RowBox[{
+          RowBox[{"eta", " ", "j1"}], "-", 
+          RowBox[{"b3", " ", "invRhoS", " ", "pi2"}], "+", 
+          RowBox[{"b2", " ", "invRhoS", " ", "pi3"}]}], ",", "0", ",", 
+         RowBox[{"(*", 
+          RowBox[{"Total", " ", "energy"}], "*)"}], 
+         RowBox[{"energyFlux", "[", 
+          RowBox[{"[", "3", "]"}], "]"}], ",", "b2", ",", 
+         RowBox[{"-", "b1"}], ",", "0"}], "}"}]}], "}"}]}], ";"}], "\n", 
+   "\[IndentingNewLine]", 
    RowBox[{"(*", 
     RowBox[{
      RowBox[{
@@ -412,23 +469,23 @@ Cell[BoxData[
             RowBox[{"--", 
              RowBox[{"--", 
               RowBox[{"--", 
-               RowBox[{"-", "Total"}]}]}]}]}]}]}]}]}]}], " ", "derivatives", 
-      " ", "of", " ", 
+               RowBox[{"--", 
+                RowBox[{"--", "Full"}]}]}]}]}]}]}]}]}]}]}], " ", "chain"}], 
+     "-", 
+     RowBox[{"rule", " ", 
       RowBox[{
        RowBox[{
         RowBox[{
          RowBox[{
           RowBox[{
            RowBox[{
-            RowBox[{
-             RowBox[{"fluxes", "--"}], "--"}], "--"}], "--"}], "--"}], "--"}],
-         "--"}], "--"}]}], "-"}], "*)"}], "\n", 
+            RowBox[{"derivative", "--"}], "--"}], "--"}], "--"}], "--"}], 
+        "--"}], "--"}]}], "-"}], "*)"}], "\[IndentingNewLine]", 
    RowBox[{"(*", 
     RowBox[{
-     RowBox[{"dF", "/", "dq"}], " ", "includes", " ", "both", " ", "direct", 
-     " ", "q", " ", "dependence", " ", "and", " ", "dependence", " ", "via", 
-     " ", 
-     RowBox[{"z", "."}]}], "*)"}], "\[IndentingNewLine]", 
+    "Keep", " ", "intermediate", " ", "variables", " ", "symbolic", " ", "in",
+      " ", "the", " ", 
+     RowBox[{"output", "."}]}], "*)"}], "\[IndentingNewLine]", 
    "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{
@@ -443,7 +500,7 @@ Cell[BoxData[
          RowBox[{"D", "[", 
           RowBox[{"expr", ",", 
            RowBox[{"z", "[", 
-            RowBox[{"[", "k", "]"}], "]"}]}], "]"}], "*", 
+            RowBox[{"[", "k", "]"}], "]"}]}], "]"}], " ", 
          RowBox[{"D", "[", 
           RowBox[{
            RowBox[{"zDefinitions", "[", 
@@ -451,17 +508,36 @@ Cell[BoxData[
         RowBox[{"{", 
          RowBox[{"k", ",", 
           RowBox[{"Length", "[", "z", "]"}]}], "}"}]}], "]"}]}]}], ";"}], 
-   "\[IndentingNewLine]", "\n", 
+   "\[IndentingNewLine]", "\[IndentingNewLine]", 
    RowBox[{"(*", 
     RowBox[{
      RowBox[{
-     "Since", " ", "z", " ", "are", " ", "independent", " ", "symbols", " ", 
-      "here"}], ",", 
-     RowBox[{
-     "totalDerivative", " ", "is", " ", "the", " ", "chain", " ", "rule", " ",
-       "for", " ", "the", " ", "intermediate", " ", 
-      RowBox[{"quantities", "."}]}]}], "*)"}], "\[IndentingNewLine]", 
-   "\[IndentingNewLine]", 
+      RowBox[{"--", 
+       RowBox[{"--", 
+        RowBox[{"--", 
+         RowBox[{"--", 
+          RowBox[{"--", 
+           RowBox[{"--", 
+            RowBox[{"--", 
+             RowBox[{"--", 
+              RowBox[{"--", 
+               RowBox[{"--", 
+                RowBox[{"--", "Flux"}]}]}]}]}]}]}]}]}]}]}], " ", 
+      RowBox[{
+       RowBox[{
+        RowBox[{
+         RowBox[{
+          RowBox[{
+           RowBox[{
+            RowBox[{
+             RowBox[{
+              RowBox[{
+               RowBox[{
+                RowBox[{
+                 RowBox[{
+                  RowBox[{"Jacobians", "--"}], "--"}], "--"}], "--"}], "--"}],
+               "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
+       "--"}]}], "-"}], "*)"}], "\n", "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{"A", "=", 
      RowBox[{"Table", "[", 
@@ -481,7 +557,7 @@ Cell[BoxData[
           RowBox[{"c", ",", "nvar"}], "}"}]}], "]"}], ",", 
        RowBox[{"{", 
         RowBox[{"i", ",", "ndim"}], "}"}]}], "]"}]}], ";"}], 
-   "\[IndentingNewLine]", "\n", 
+   "\[IndentingNewLine]", "\[IndentingNewLine]", 
    RowBox[{"(*", 
     RowBox[{
      RowBox[{"--", 
@@ -495,70 +571,52 @@ Cell[BoxData[
              RowBox[{"--", 
               RowBox[{"--", 
                RowBox[{"--", "Spatial"}]}]}]}]}]}]}]}]}]}]}], " ", 
+     "derivatives", " ", "of", " ", 
      RowBox[{
       RowBox[{
        RowBox[{
-        RowBox[{
-         RowBox[{
-          RowBox[{
-           RowBox[{
-            RowBox[{
-             RowBox[{
-              RowBox[{
-               RowBox[{"derivatives", "--"}], "--"}], "--"}], "--"}], "--"}], 
-           "--"}], "--"}], "--"}], "--"}], "--"}], "--"}]}], "*)"}], 
-   "\[IndentingNewLine]", "\[IndentingNewLine]", 
+        RowBox[{"Jacobians", "--"}], "--"}], "--"}], "--"}]}], "*)"}], "\n", 
+   "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{"dq", "=", 
-     RowBox[{"{", 
+     RowBox[{"Table", "[", 
       RowBox[{
+       RowBox[{"Symbol", "[", 
+        RowBox[{"\"\<dq\>\"", "<>", 
+         RowBox[{"ToString", "[", "d", "]"}], "<>", 
+         RowBox[{"ToString", "[", "m", "]"}]}], "]"}], ",", 
        RowBox[{"{", 
-        RowBox[{
-        "drhoX", ",", "dpi1X", ",", "dpi2X", ",", "dpi3X", ",", "db1X", ",", 
-         "db2X", ",", "db3X", ",", "dUX", ",", "dj1X", ",", "dj2X", ",", 
-         "dj3X"}], "}"}], ",", 
+        RowBox[{"d", ",", "3"}], "}"}], ",", 
        RowBox[{"{", 
-        RowBox[{
-        "drhoY", ",", "dpi1Y", ",", "dpi2Y", ",", "dpi3Y", ",", "db1Y", ",", 
-         "db2Y", ",", "db3Y", ",", "dUY", ",", "dj1Y", ",", "dj2Y", ",", 
-         "dj3Y"}], "}"}], ",", 
-       RowBox[{"{", 
-        RowBox[{
-        "drhoZ", ",", "dpi1Z", ",", "dpi2Z", ",", "dpi3Z", ",", "db1Z", ",", 
-         "db2Z", ",", "db3Z", ",", "dUZ", ",", "dj1Z", ",", "dj2Z", ",", 
-         "dj3Z"}], "}"}]}], "}"}]}], ";"}], "\[IndentingNewLine]", "\n", 
+        RowBox[{"m", ",", "nvar"}], "}"}]}], "]"}]}], ";"}], 
+   "\[IndentingNewLine]", "\n", 
    RowBox[{
     RowBox[{"dz", "=", 
      RowBox[{"Table", "[", 
       RowBox[{
-       RowBox[{"Sum", "[", 
+       RowBox[{"Table", "[", 
         RowBox[{
-         RowBox[{
-          RowBox[{"D", "[", 
+         RowBox[{"Sum", "[", 
+          RowBox[{
            RowBox[{
-            RowBox[{"zDefinitions", "[", 
-             RowBox[{"[", "k", "]"}], "]"}], ",", 
-            RowBox[{"q", "[", 
-             RowBox[{"[", "m", "]"}], "]"}]}], "]"}], "*", 
-          RowBox[{"dq", "[", 
-           RowBox[{"[", 
-            RowBox[{"d", ",", "m"}], "]"}], "]"}]}], ",", 
+            RowBox[{"D", "[", 
+             RowBox[{
+              RowBox[{"zDefinitions", "[", 
+               RowBox[{"[", "k", "]"}], "]"}], ",", 
+              RowBox[{"q", "[", 
+               RowBox[{"[", "m", "]"}], "]"}]}], "]"}], "*", 
+            RowBox[{"dq", "[", 
+             RowBox[{"[", 
+              RowBox[{"d", ",", "m"}], "]"}], "]"}]}], ",", 
+           RowBox[{"{", 
+            RowBox[{"m", ",", "nvar"}], "}"}]}], "]"}], ",", 
          RowBox[{"{", 
-          RowBox[{"m", ",", "nvar"}], "}"}]}], "]"}], ",", 
+          RowBox[{"k", ",", 
+           RowBox[{"Length", "[", "zDefinitions", "]"}]}], "}"}]}], "]"}], 
+       ",", 
        RowBox[{"{", 
-        RowBox[{"d", ",", "ndim"}], "}"}], ",", 
-       RowBox[{"{", 
-        RowBox[{"k", ",", 
-         RowBox[{"Length", "[", "z", "]"}]}], "}"}]}], "]"}]}], ";"}], 
+        RowBox[{"d", ",", "ndim"}], "}"}]}], "]"}]}], ";"}], 
    "\[IndentingNewLine]", "\n", 
-   RowBox[{"(*", 
-    RowBox[{
-    "A", " ", "depends", " ", "explicitly", " ", "on", " ", "q", " ", "and", 
-     " ", "implicitly", " ", "on", " ", 
-     RowBox[{"z", ".", "Compute"}], " ", "its", " ", "spatial", " ", 
-     "derivative", " ", "by", " ", "the", " ", "full", " ", "chain", " ", 
-     RowBox[{"rule", "."}]}], "*)"}], "\[IndentingNewLine]", 
-   "\[IndentingNewLine]", 
    RowBox[{
     RowBox[{"dA", "=", 
      RowBox[{"Table", "[", 
@@ -607,56 +665,7 @@ Cell[BoxData[
           RowBox[{"d", ",", "ndim"}], "}"}]}], "]"}], ",", 
        RowBox[{"{", 
         RowBox[{"i", ",", "ndim"}], "}"}]}], "]"}]}], ";"}], 
-   "\[IndentingNewLine]", "\[IndentingNewLine]", 
-   RowBox[{"(*", 
-    RowBox[{
-     RowBox[{
-      RowBox[{"--", 
-       RowBox[{"--", 
-        RowBox[{"--", 
-         RowBox[{"--", 
-          RowBox[{"--", 
-           RowBox[{"--", 
-            RowBox[{"--", 
-             RowBox[{"--", 
-              RowBox[{"--", 
-               RowBox[{"--", 
-                RowBox[{"--", "Select"}]}]}]}]}]}]}]}]}]}]}], " ", "2", 
-      RowBox[{"D", "/", "2.5"}], 
-      RowBox[{
-       RowBox[{
-        RowBox[{
-         RowBox[{
-          RowBox[{
-           RowBox[{
-            RowBox[{
-             RowBox[{
-              RowBox[{
-               RowBox[{
-                RowBox[{
-                 RowBox[{"D", "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
-            "--"}], "--"}], "--"}], "--"}], "--"}], "--"}]}], "-"}], "*)"}], 
-   "\[IndentingNewLine]", 
-   RowBox[{"(*", 
-    RowBox[{
-     RowBox[{"Keep", " ", "all", " ", "11", " ", "state", " ", "components"}],
-      ";", 
-     RowBox[{"use", " ", "only", " ", 
-      RowBox[{"x", "/", "y"}], " ", "flux", " ", 
-      RowBox[{"directions", "."}]}]}], "*)"}], "\n", "\[IndentingNewLine]", 
-   RowBox[{
-    RowBox[{"A3D", "=", 
-     RowBox[{"A", "[", 
-      RowBox[{"[", 
-       RowBox[{"1", ";;", "3"}], "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"dA3D", "=", 
-     RowBox[{"dA", "[", 
-      RowBox[{"[", 
-       RowBox[{
-        RowBox[{"1", ";;", "3"}], ",", 
-        RowBox[{"1", ";;", "3"}]}], "]"}], "]"}]}], ";"}], 
-   "\[IndentingNewLine]", "\[IndentingNewLine]", 
+   "\[IndentingNewLine]", "\n", 
    RowBox[{"(*", 
     RowBox[{
      RowBox[{"--", 
@@ -669,8 +678,7 @@ Cell[BoxData[
             RowBox[{"--", 
              RowBox[{"--", 
               RowBox[{"--", 
-               RowBox[{"--", 
-                RowBox[{"-", "Global"}]}]}]}]}]}]}]}]}]}]}]}], " ", 
+               RowBox[{"--", "Output"}]}]}]}]}]}]}]}]}]}]}], " ", 
      RowBox[{
       RowBox[{
        RowBox[{
@@ -684,28 +692,50 @@ Cell[BoxData[
                RowBox[{
                 RowBox[{
                  RowBox[{
-                  RowBox[{
-                   RowBox[{"CSE", "--"}], "--"}], "--"}], "--"}], "--"}], 
-               "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}],
-        "--"}], "--"}]}], "*)"}], "\n", 
+                  RowBox[{"helper", "--"}], "--"}], "--"}], "--"}], "--"}], 
+              "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
+      "--"}]}], "*)"}], "\[IndentingNewLine]", "\[IndentingNewLine]", 
+   RowBox[{
+    RowBox[{
+     RowBox[{"exportFlat", "[", 
+      RowBox[{"file_", ",", "expressions_"}], "]"}], ":=", 
+     RowBox[{"Module", "[", 
+      RowBox[{
+       RowBox[{"{", 
+        RowBox[{"path", ",", "flat"}], "}"}], ",", 
+       RowBox[{
+        RowBox[{"path", "=", 
+         RowBox[{"FileNameJoin", "[", 
+          RowBox[{"{", 
+           RowBox[{"outputDir", ",", "file"}], "}"}], "]"}]}], ";", 
+        "\[IndentingNewLine]", 
+        RowBox[{"flat", "=", 
+         RowBox[{"Flatten", "[", "expressions", "]"}]}], ";", 
+        "\[IndentingNewLine]", 
+        RowBox[{"Export", "[", 
+         RowBox[{"path", ",", 
+          RowBox[{"ToString", "[", 
+           RowBox[{"InputForm", "[", "flat", "]"}], "]"}], ",", 
+          "\"\<Text\>\""}], "]"}], ";", "\[IndentingNewLine]", 
+        RowBox[{"If", "[", 
+         RowBox[{
+          RowBox[{
+           RowBox[{"!", 
+            RowBox[{"FileExistsQ", "[", "path", "]"}]}], "||", 
+           RowBox[{
+            RowBox[{"FileByteCount", "[", "path", "]"}], "==", "0"}]}], ",", 
+          RowBox[{"Print", "[", 
+           RowBox[{"\"\<ERROR exporting: \>\"", ",", "path"}], "]"}], ",", 
+          RowBox[{"Print", "[", 
+           RowBox[{"\"\<Wrote \>\"", ",", "path", ",", "\"\< (\>\"", ",", 
+            RowBox[{"Length", "[", "flat", "]"}], ",", 
+            "\"\< expressions, \>\"", ",", 
+            RowBox[{"FileByteCount", "[", "path", "]"}], ",", 
+            "\"\< bytes)\>\""}], "]"}]}], "]"}], ";"}]}], "]"}]}], ";"}], 
+   "\[IndentingNewLine]", "\n", 
    RowBox[{"(*", 
     RowBox[{
-     RowBox[{"Optimize", " ", "whole", " ", "operators"}], ",", 
-     RowBox[{"not", " ", "individual", " ", "matrix", " ", 
-      RowBox[{"entries", "."}]}]}], "*)"}], "\[IndentingNewLine]", 
-   "\[IndentingNewLine]", 
-   RowBox[{
-    RowBox[{"Aoptimized", "=", 
-     RowBox[{"OptimizeExpression", "[", 
-      RowBox[{"Flatten", "[", "A3D", "]"}], "]"}]}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"dAoptimized", "=", 
-     RowBox[{"OptimizeExpression", "[", 
-      RowBox[{"Flatten", "[", "dA3D", "]"}], "]"}]}], ";"}], 
-   "\[IndentingNewLine]", "\[IndentingNewLine]", 
-   RowBox[{"(*", 
-    RowBox[{
-     RowBox[{"--", 
+     RowBox[{
       RowBox[{"--", 
        RowBox[{"--", 
         RowBox[{"--", 
@@ -716,242 +746,133 @@ Cell[BoxData[
              RowBox[{"--", 
               RowBox[{"--", 
                RowBox[{"--", 
-                RowBox[{"--", 
-                 RowBox[{"-", 
-                  RowBox[{
-                   RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{
-                    RowBox[{"Export", "--"}], "--"}], "--"}], "--"}], "--"}], 
-                    "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
-                    "--"}], "--"}], "--"}], "--"}]}]}]}]}]}]}]}]}]}]}]}]}]}], 
-     "-"}], "*)"}], "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{"outputDir", "=", 
-     RowBox[{"FileNameJoin", "[", 
-      RowBox[{"{", 
-       RowBox[{"$HomeDirectory", ",", "\"\<MHD_symbolic_output\>\""}], "}"}], 
-      "]"}]}], ";"}], "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{"If", "[", 
-     RowBox[{
-      RowBox[{"!", 
-       RowBox[{"DirectoryQ", "[", "outputDir", "]"}]}], ",", 
-      RowBox[{"CreateDirectory", "[", 
-       RowBox[{"outputDir", ",", 
-        RowBox[{"CreateIntermediateDirectories", "->", "True"}]}], "]"}]}], 
-     "]"}], ";"}], "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{
-     RowBox[{"exportFile", "[", 
-      RowBox[{"name_", ",", "expr_"}], "]"}], ":=", 
-     RowBox[{"Module", "[", 
+                RowBox[{"--", "Exactly"}]}]}]}]}]}]}]}]}]}]}], " ", "four", 
+      " ", "output", " ", 
       RowBox[{
-       RowBox[{"{", "path", "}"}], ",", 
        RowBox[{
-        RowBox[{"path", "=", 
-         RowBox[{"FileNameJoin", "[", 
-          RowBox[{"{", 
-           RowBox[{"outputDir", ",", "name"}], "}"}], "]"}]}], ";", 
-        "\[IndentingNewLine]", 
-        RowBox[{"Export", "[", 
-         RowBox[{"path", ",", 
-          RowBox[{"ToString", "[", 
-           RowBox[{"InputForm", "[", "expr", "]"}], "]"}], ",", 
-          "\"\<Text\>\""}], "]"}], ";", "\[IndentingNewLine]", 
-        RowBox[{"Print", "[", 
-         RowBox[{"\"\<Created: \>\"", ",", "path"}], "]"}], ";"}]}], "]"}]}], 
-    ";"}], "\[IndentingNewLine]", "\n", 
+        RowBox[{
+         RowBox[{
+          RowBox[{
+           RowBox[{
+            RowBox[{"files", "--"}], "--"}], "--"}], "--"}], "--"}], "--"}], 
+       "--"}]}], "-"}], "*)"}], "\[IndentingNewLine]", "\[IndentingNewLine]", 
    RowBox[{
-    RowBox[{"exportFile", "[", 
-     RowBox[{"\"\<MHD_fluxes.txt\>\"", ",", "fluxS"}], "]"}], ";"}], "\n", 
+    RowBox[{"exportFlat", "[", 
+     RowBox[{"\"\<MHD_Jacobians_optimized.txt\>\"", ",", "A"}], "]"}], ";"}], 
+   "\[IndentingNewLine]", "\n", 
    RowBox[{
-    RowBox[{"exportFile", "[", 
-     RowBox[{"\"\<MHD_Jacobians.txt\>\"", ",", "A"}], "]"}], ";"}], "\n", 
+    RowBox[{"Do", "[", 
+     RowBox[{
+      RowBox[{"exportFlat", "[", 
+       RowBox[{
+        RowBox[{"\"\<MHD_dxA_\>\"", "<>", 
+         RowBox[{"ToString", "[", "d", "]"}], "<>", 
+         "\"\<D_optimized.txt\>\""}], ",", 
+        RowBox[{"Total", "[", 
+         RowBox[{"Table", "[", 
+          RowBox[{
+           RowBox[{"dA", "[", 
+            RowBox[{"[", 
+             RowBox[{"i", ",", "i"}], "]"}], "]"}], ",", 
+           RowBox[{"{", 
+            RowBox[{"i", ",", "d"}], "}"}]}], "]"}], "]"}]}], "]"}], ",", 
+      RowBox[{"{", 
+       RowBox[{"d", ",", "1", ",", "3"}], "}"}]}], "]"}], ";"}], 
+   "\[IndentingNewLine]", "\n", 
    RowBox[{
-    RowBox[{"exportFile", "[", 
-     RowBox[{"\"\<MHD_spatial_Jacobian_derivatives.txt\>\"", ",", "dA"}], 
-     "]"}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"exportFile", "[", 
-     RowBox[{"\"\<MHD_Jacobians_optimized.txt\>\"", ",", "Aoptimized"}], 
-     "]"}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"exportFile", "[", 
-     RowBox[{"\"\<MHD_dJacobians_optimized.txt\>\"", ",", "dAoptimized"}], 
-     "]"}], ";"}], "\[IndentingNewLine]", "\n", 
-   RowBox[{
-    RowBox[{"Print", "[", 
-     RowBox[{"\"\<Output directory: \>\"", ",", "outputDir"}], "]"}], ";"}], 
-   "\n", 
-   RowBox[{
-    RowBox[{"Print", "[", 
-     RowBox[{"\"\<Flux dimensions: \>\"", ",", 
-      RowBox[{"Dimensions", "[", "fluxS", "]"}]}], "]"}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"Print", "[", 
-     RowBox[{"\"\<Jacobian dimensions: \>\"", ",", 
-      RowBox[{"Dimensions", "[", "A", "]"}]}], "]"}], ";"}], "\n", 
-   RowBox[{
-    RowBox[{"Print", "[", 
-     RowBox[{"\"\<Spatial derivative dimensions: \>\"", ",", 
-      RowBox[{"Dimensions", "[", "dA", "]"}]}], "]"}], ";"}], 
-   "\n"}]}]], "Input",
- CellChangeTimes->{{4.0034749827027564`*^9, 4.0034749899338274`*^9}, {
-  4.0034807972761765`*^9, 4.0034808138637257`*^9}, {4.0034809526122446`*^9, 
-  4.0034809553427563`*^9}},ExpressionUUID->"7706d795-84a9-4d62-88a2-\
-a07daef8cfae"],
+    RowBox[{"Print", "[", "\"\<Done.\>\"", "]"}], ";"}], "\n"}]}]], "Input",
+ CellChangeTimes->{{4.0035485776482368`*^9, 4.0035485776482368`*^9}, 
+   4.0035520016918893`*^9, {4.003552115994584*^9, 4.003552164134413*^9}, {
+   4.0035546368188663`*^9, 4.0035546483707905`*^9}, {4.0035550757645645`*^9, 
+   4.003555076509329*^9}},
+ CellLabel->
+  "In[647]:=",ExpressionUUID->"16827a45-723f-4147-9da0-2bfe3fbd0503"],
 
 Cell[CellGroupData[{
 
 Cell[BoxData[
  InterpretationBox[
-  RowBox[{"\<\"Created: \"\>", 
-   "\[InvisibleSpace]", \
-"\<\"C:\\\\Users\\\\unjac\\\\MHD_symbolic_output\\\\MHD_fluxes.txt\"\>"}],
+  RowBox[{"\<\"Wrote \"\>", 
+   "\[InvisibleSpace]", "\<\".\\\\MHD_Jacobians_optimized.txt\"\>", 
+   "\[InvisibleSpace]", "\<\" (\"\>", "\[InvisibleSpace]", "363", 
+   "\[InvisibleSpace]", "\<\" expressions, \"\>", "\[InvisibleSpace]", "3753",
+    "\[InvisibleSpace]", "\<\" bytes)\"\>"}],
   SequenceForm[
-  "Created: ", "C:\\Users\\unjac\\MHD_symbolic_output\\MHD_fluxes.txt"],
+  "Wrote ", ".\\MHD_Jacobians_optimized.txt", " (", 363, " expressions, ", 
+   3753, " bytes)"],
   Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.0034808242969723`*^9},
+ CellChangeTimes->{4.0035485785560274`*^9, 4.0035520054362497`*^9, 
+  4.0035521837277546`*^9, 4.0035550802265816`*^9, 4.0035554667142296`*^9},
  CellLabel->
   "During evaluation of \
-In[208]:=",ExpressionUUID->"be32eeab-7224-4d07-b5fe-7fc8a18c6b52"],
+In[647]:=",ExpressionUUID->"a01e66a5-a176-4f84-ba04-e7b5b5a51c25"],
 
 Cell[BoxData[
  InterpretationBox[
-  RowBox[{"\<\"Created: \"\>", 
-   "\[InvisibleSpace]", \
-"\<\"C:\\\\Users\\\\unjac\\\\MHD_symbolic_output\\\\MHD_Jacobians.txt\"\>"}],
+  RowBox[{"\<\"Wrote \"\>", 
+   "\[InvisibleSpace]", "\<\".\\\\MHD_dxA_1D_optimized.txt\"\>", 
+   "\[InvisibleSpace]", "\<\" (\"\>", "\[InvisibleSpace]", "121", 
+   "\[InvisibleSpace]", "\<\" expressions, \"\>", "\[InvisibleSpace]", "3745",
+    "\[InvisibleSpace]", "\<\" bytes)\"\>"}],
   SequenceForm[
-  "Created: ", "C:\\Users\\unjac\\MHD_symbolic_output\\MHD_Jacobians.txt"],
+  "Wrote ", ".\\MHD_dxA_1D_optimized.txt", " (", 121, " expressions, ", 3745, 
+   " bytes)"],
   Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.0034808243025208`*^9},
+ CellChangeTimes->{4.0035485785560274`*^9, 4.0035520054362497`*^9, 
+  4.0035521837277546`*^9, 4.0035550802265816`*^9, 4.003555466726722*^9},
  CellLabel->
   "During evaluation of \
-In[208]:=",ExpressionUUID->"b448acfc-aeec-429a-85d7-81189b59ce30"],
+In[647]:=",ExpressionUUID->"22dbc241-6178-4128-b0e3-2705275e0fc5"],
 
 Cell[BoxData[
  InterpretationBox[
-  RowBox[{"\<\"Created: \"\>", 
-   "\[InvisibleSpace]", \
-"\<\"C:\\\\Users\\\\unjac\\\\MHD_symbolic_output\\\\MHD_spatial_Jacobian_\
-derivatives.txt\"\>"}],
+  RowBox[{"\<\"Wrote \"\>", 
+   "\[InvisibleSpace]", "\<\".\\\\MHD_dxA_2D_optimized.txt\"\>", 
+   "\[InvisibleSpace]", "\<\" (\"\>", "\[InvisibleSpace]", "121", 
+   "\[InvisibleSpace]", "\<\" expressions, \"\>", "\[InvisibleSpace]", "7197",
+    "\[InvisibleSpace]", "\<\" bytes)\"\>"}],
   SequenceForm[
-  "Created: ", 
-   "C:\\Users\\unjac\\MHD_symbolic_output\\MHD_spatial_Jacobian_derivatives.\
-txt"],
+  "Wrote ", ".\\MHD_dxA_2D_optimized.txt", " (", 121, " expressions, ", 7197, 
+   " bytes)"],
   Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.0034808243050365`*^9},
+ CellChangeTimes->{4.0035485785560274`*^9, 4.0035520054362497`*^9, 
+  4.0035521837277546`*^9, 4.0035550802265816`*^9, 4.003555466729892*^9},
  CellLabel->
   "During evaluation of \
-In[208]:=",ExpressionUUID->"9f62d9ff-05ef-49c1-87a7-27726671e1e9"],
+In[647]:=",ExpressionUUID->"ad529a1c-4aa8-48ef-b9ab-7b79d92a22ff"],
 
 Cell[BoxData[
  InterpretationBox[
-  RowBox[{"\<\"Created: \"\>", 
-   "\[InvisibleSpace]", \
-"\<\"C:\\\\Users\\\\unjac\\\\MHD_symbolic_output\\\\MHD_Jacobians_2D_\
-optimized.txt\"\>"}],
+  RowBox[{"\<\"Wrote \"\>", 
+   "\[InvisibleSpace]", "\<\".\\\\MHD_dxA_3D_optimized.txt\"\>", 
+   "\[InvisibleSpace]", "\<\" (\"\>", "\[InvisibleSpace]", "121", 
+   "\[InvisibleSpace]", "\<\" expressions, \"\>", "\[InvisibleSpace]", 
+   "10677", "\[InvisibleSpace]", "\<\" bytes)\"\>"}],
   SequenceForm[
-  "Created: ", 
-   "C:\\Users\\unjac\\MHD_symbolic_output\\MHD_Jacobians_2D_optimized.txt"],
+  "Wrote ", ".\\MHD_dxA_3D_optimized.txt", " (", 121, " expressions, ", 10677,
+    " bytes)"],
   Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.003480824308051*^9},
+ CellChangeTimes->{4.0035485785560274`*^9, 4.0035520054362497`*^9, 
+  4.0035521837277546`*^9, 4.0035550802265816`*^9, 4.003555466729892*^9},
  CellLabel->
   "During evaluation of \
-In[208]:=",ExpressionUUID->"ad517346-3f7d-44be-bc75-85de7636188c"],
+In[647]:=",ExpressionUUID->"0c01fa22-8543-45bb-85f8-e5d93c689c12"],
 
-Cell[BoxData[
- InterpretationBox[
-  RowBox[{"\<\"Created: \"\>", 
-   "\[InvisibleSpace]", \
-"\<\"C:\\\\Users\\\\unjac\\\\MHD_symbolic_output\\\\MHD_dJacobians_2D_\
-optimized.txt\"\>"}],
-  SequenceForm[
-  "Created: ", 
-   "C:\\Users\\unjac\\MHD_symbolic_output\\MHD_dJacobians_2D_optimized.txt"],
-  Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.003480824308051*^9},
+Cell[BoxData["\<\"Done.\"\>"], "Print",
+ CellChangeTimes->{4.0035485785560274`*^9, 4.0035520054362497`*^9, 
+  4.0035521837277546`*^9, 4.0035550802265816`*^9, 4.0035554667344007`*^9},
  CellLabel->
   "During evaluation of \
-In[208]:=",ExpressionUUID->"84394776-6fa1-403f-9e3f-355bcdc1b983"],
-
-Cell[BoxData[
- InterpretationBox[
-  RowBox[{"\<\"Output directory: \"\>", 
-   "\[InvisibleSpace]", \
-"\<\"C:\\\\Users\\\\unjac\\\\MHD_symbolic_output\"\>"}],
-  SequenceForm["Output directory: ", "C:\\Users\\unjac\\MHD_symbolic_output"],
-  Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.003480824312092*^9},
- CellLabel->
-  "During evaluation of \
-In[208]:=",ExpressionUUID->"036b723a-a0cc-4f0c-b575-6b2289cb87b9"],
-
-Cell[BoxData[
- InterpretationBox[
-  RowBox[{"\<\"Flux dimensions: \"\>", "\[InvisibleSpace]", 
-   RowBox[{"{", 
-    RowBox[{"3", ",", "11"}], "}"}]}],
-  SequenceForm["Flux dimensions: ", {3, 11}],
-  Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.0034808243135977`*^9},
- CellLabel->
-  "During evaluation of \
-In[208]:=",ExpressionUUID->"62f86364-e16b-4c01-a2cf-7632806c38af"],
-
-Cell[BoxData[
- InterpretationBox[
-  RowBox[{"\<\"Jacobian dimensions: \"\>", "\[InvisibleSpace]", 
-   RowBox[{"{", 
-    RowBox[{"3", ",", "11", ",", "11"}], "}"}]}],
-  SequenceForm["Jacobian dimensions: ", {3, 11, 11}],
-  Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.003480824316115*^9},
- CellLabel->
-  "During evaluation of \
-In[208]:=",ExpressionUUID->"8a8a8527-172f-4b28-a4a7-41e8f6f20909"],
-
-Cell[BoxData[
- InterpretationBox[
-  RowBox[{"\<\"Spatial derivative dimensions: \"\>", "\[InvisibleSpace]", 
-   RowBox[{"{", 
-    RowBox[{"3", ",", "3", ",", "11", ",", "11"}], "}"}]}],
-  SequenceForm["Spatial derivative dimensions: ", {3, 3, 11, 11}],
-  Editable->False]], "Print",
- CellChangeTimes->{4.0034750094865284`*^9, 4.0034796518033457`*^9, 
-  4.003480824316115*^9},
- CellLabel->
-  "During evaluation of \
-In[208]:=",ExpressionUUID->"8c6dff90-ddfe-42b7-9e59-c4dabeae3ada"]
+In[647]:=",ExpressionUUID->"b2d3074c-6bff-4279-96f7-9d76892f7d63"]
 }, Open  ]]
 }, Open  ]],
 
 Cell[CellGroupData[{
 
 Cell[BoxData["fluxS"], "Input",
- CellChangeTimes->{{4.003475284290783*^9, 4.00347529044468*^9}},
+ CellChangeTimes->{{4.0035485821648183`*^9, 4.003548586351903*^9}},
  CellLabel->
-  "In[167]:=",ExpressionUUID->"a8071d6e-5a20-4953-b595-a589d2fcbc29"],
+  "In[669]:=",ExpressionUUID->"8f9008a7-0751-4a75-b7ba-11266aba7b1d"],
 
 Cell[BoxData[
  RowBox[{"{", 
@@ -960,7 +881,8 @@ Cell[BoxData[
     RowBox[{"pi1", ",", 
      RowBox[{
       RowBox[{"-", 
-       SuperscriptBox["b1", "2"]}], "+", "magS", "+", "pressS", "+", 
+       SuperscriptBox["b1", "2"]}], "+", 
+      FractionBox["magS", "2"], "+", "pressS", "+", 
       RowBox[{"pi1", " ", "vxS"}]}], ",", 
      RowBox[{
       RowBox[{
@@ -972,33 +894,29 @@ Cell[BoxData[
       RowBox[{"pi3", " ", "vxS"}]}], ",", "0", ",", 
      RowBox[{
       RowBox[{
-       RowBox[{"-", "eta"}], " ", "j3"}], "-", 
-      RowBox[{"b2", " ", "invRhoS", " ", "pi1"}], "+", 
+       RowBox[{"-", "eta"}], " ", "j3"}], "+", 
+      RowBox[{"b2", " ", "invRhoS", " ", "pi1"}], "-", 
       RowBox[{"b1", " ", "invRhoS", " ", "pi2"}]}], ",", 
      RowBox[{
-      RowBox[{"eta", " ", "j2"}], "-", 
-      RowBox[{"b3", " ", "invRhoS", " ", "pi1"}], "+", 
+      RowBox[{"eta", " ", "j2"}], "+", 
+      RowBox[{"b3", " ", "invRhoS", " ", "pi1"}], "-", 
       RowBox[{"b1", " ", "invRhoS", " ", "pi3"}]}], ",", 
      RowBox[{
-      RowBox[{"2", " ", 
+      RowBox[{"eta", " ", 
        RowBox[{"(", 
         RowBox[{
-         RowBox[{"b3", " ", 
-          RowBox[{"(", 
-           RowBox[{"ec2S", "+", 
-            RowBox[{"eta", " ", "j2"}]}], ")"}]}], "-", 
-         RowBox[{"b2", " ", 
-          RowBox[{"(", 
-           RowBox[{"ec3S", "+", 
-            RowBox[{"eta", " ", "j3"}]}], ")"}]}]}], ")"}]}], "+", 
+         RowBox[{"b3", " ", "j2"}], "-", 
+         RowBox[{"b2", " ", "j3"}]}], ")"}]}], "+", 
       RowBox[{
        RowBox[{"(", 
-        RowBox[{"kinS", "+", 
-         FractionBox[
-          RowBox[{"gamma", " ", "pressS"}], 
-          RowBox[{
-           RowBox[{"-", "1"}], "+", "gamma"}]]}], ")"}], " ", "vxS"}]}], ",", 
-     "0", ",", "b3", ",", 
+        RowBox[{"energyU", "+", 
+         FractionBox["magS", "2"], "+", "pressS"}], ")"}], " ", "vxS"}], "-", 
+      RowBox[{"b1", " ", 
+       RowBox[{"(", 
+        RowBox[{
+         RowBox[{"b1", " ", "vxS"}], "+", 
+         RowBox[{"b2", " ", "vyS"}], "+", 
+         RowBox[{"b3", " ", "vzS"}]}], ")"}]}]}], ",", "0", ",", "b3", ",", 
      RowBox[{"-", "b2"}]}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{"pi2", ",", 
@@ -1008,41 +926,39 @@ Cell[BoxData[
       RowBox[{"pi1", " ", "vyS"}]}], ",", 
      RowBox[{
       RowBox[{"-", 
-       SuperscriptBox["b2", "2"]}], "+", "magS", "+", "pressS", "+", 
+       SuperscriptBox["b2", "2"]}], "+", 
+      FractionBox["magS", "2"], "+", "pressS", "+", 
       RowBox[{"pi2", " ", "vyS"}]}], ",", 
      RowBox[{
       RowBox[{
        RowBox[{"-", "b2"}], " ", "b3"}], "+", 
       RowBox[{"pi3", " ", "vyS"}]}], ",", 
      RowBox[{
-      RowBox[{"eta", " ", "j3"}], "+", 
-      RowBox[{"b2", " ", "invRhoS", " ", "pi1"}], "-", 
+      RowBox[{"eta", " ", "j3"}], "-", 
+      RowBox[{"b2", " ", "invRhoS", " ", "pi1"}], "+", 
       RowBox[{"b1", " ", "invRhoS", " ", "pi2"}]}], ",", "0", ",", 
      RowBox[{
       RowBox[{
-       RowBox[{"-", "eta"}], " ", "j1"}], "-", 
-      RowBox[{"b3", " ", "invRhoS", " ", "pi2"}], "+", 
+       RowBox[{"-", "eta"}], " ", "j1"}], "+", 
+      RowBox[{"b3", " ", "invRhoS", " ", "pi2"}], "-", 
       RowBox[{"b2", " ", "invRhoS", " ", "pi3"}]}], ",", 
      RowBox[{
-      RowBox[{"2", " ", 
+      RowBox[{"eta", " ", 
        RowBox[{"(", 
         RowBox[{
          RowBox[{
-          RowBox[{"-", "b3"}], " ", 
-          RowBox[{"(", 
-           RowBox[{"ec1S", "+", 
-            RowBox[{"eta", " ", "j1"}]}], ")"}]}], "+", 
-         RowBox[{"b1", " ", 
-          RowBox[{"(", 
-           RowBox[{"ec3S", "+", 
-            RowBox[{"eta", " ", "j3"}]}], ")"}]}]}], ")"}]}], "+", 
+          RowBox[{"-", "b3"}], " ", "j1"}], "+", 
+         RowBox[{"b1", " ", "j3"}]}], ")"}]}], "+", 
       RowBox[{
        RowBox[{"(", 
-        RowBox[{"kinS", "+", 
-         FractionBox[
-          RowBox[{"gamma", " ", "pressS"}], 
-          RowBox[{
-           RowBox[{"-", "1"}], "+", "gamma"}]]}], ")"}], " ", "vyS"}]}], ",", 
+        RowBox[{"energyU", "+", 
+         FractionBox["magS", "2"], "+", "pressS"}], ")"}], " ", "vyS"}], "-", 
+      RowBox[{"b2", " ", 
+       RowBox[{"(", 
+        RowBox[{
+         RowBox[{"b1", " ", "vxS"}], "+", 
+         RowBox[{"b2", " ", "vyS"}], "+", 
+         RowBox[{"b3", " ", "vzS"}]}], ")"}]}]}], ",", 
      RowBox[{"-", "b3"}], ",", "0", ",", "b1"}], "}"}], ",", 
    RowBox[{"{", 
     RowBox[{"pi3", ",", 
@@ -1056,50 +972,43 @@ Cell[BoxData[
       RowBox[{"pi2", " ", "vzS"}]}], ",", 
      RowBox[{
       RowBox[{"-", 
-       SuperscriptBox["b3", "2"]}], "+", "magS", "+", "pressS", "+", 
+       SuperscriptBox["b3", "2"]}], "+", 
+      FractionBox["magS", "2"], "+", "pressS", "+", 
       RowBox[{"pi3", " ", "vzS"}]}], ",", 
      RowBox[{
       RowBox[{
-       RowBox[{"-", "eta"}], " ", "j2"}], "+", 
-      RowBox[{"b3", " ", "invRhoS", " ", "pi1"}], "-", 
+       RowBox[{"-", "eta"}], " ", "j2"}], "-", 
+      RowBox[{"b3", " ", "invRhoS", " ", "pi1"}], "+", 
       RowBox[{"b1", " ", "invRhoS", " ", "pi3"}]}], ",", 
      RowBox[{
-      RowBox[{"eta", " ", "j1"}], "+", 
-      RowBox[{"b3", " ", "invRhoS", " ", "pi2"}], "-", 
+      RowBox[{"eta", " ", "j1"}], "-", 
+      RowBox[{"b3", " ", "invRhoS", " ", "pi2"}], "+", 
       RowBox[{"b2", " ", "invRhoS", " ", "pi3"}]}], ",", "0", ",", 
      RowBox[{
-      RowBox[{"2", " ", 
+      RowBox[{"eta", " ", 
        RowBox[{"(", 
         RowBox[{
-         RowBox[{"b2", " ", 
-          RowBox[{"(", 
-           RowBox[{"ec1S", "+", 
-            RowBox[{"eta", " ", "j1"}]}], ")"}]}], "-", 
-         RowBox[{"b1", " ", 
-          RowBox[{"(", 
-           RowBox[{"ec2S", "+", 
-            RowBox[{"eta", " ", "j2"}]}], ")"}]}]}], ")"}]}], "+", 
+         RowBox[{"b2", " ", "j1"}], "-", 
+         RowBox[{"b1", " ", "j2"}]}], ")"}]}], "+", 
       RowBox[{
        RowBox[{"(", 
-        RowBox[{"kinS", "+", 
-         FractionBox[
-          RowBox[{"gamma", " ", "pressS"}], 
-          RowBox[{
-           RowBox[{"-", "1"}], "+", "gamma"}]]}], ")"}], " ", "vzS"}]}], ",", 
-     "b2", ",", 
+        RowBox[{"energyU", "+", 
+         FractionBox["magS", "2"], "+", "pressS"}], ")"}], " ", "vzS"}], "-", 
+      RowBox[{"b3", " ", 
+       RowBox[{"(", 
+        RowBox[{
+         RowBox[{"b1", " ", "vxS"}], "+", 
+         RowBox[{"b2", " ", "vyS"}], "+", 
+         RowBox[{"b3", " ", "vzS"}]}], ")"}]}]}], ",", "b2", ",", 
      RowBox[{"-", "b1"}], ",", "0"}], "}"}]}], "}"}]], "Output",
- CellChangeTimes->{4.0034752909942727`*^9},
+ CellChangeTimes->{4.003548586780676*^9, 4.0035541911226597`*^9, 
+  4.0035554697834425`*^9},
  CellLabel->
-  "Out[167]=",ExpressionUUID->"a26136c1-d1c9-406c-9348-d4b7cd6f2622"]
-}, Open  ]],
-
-Cell[BoxData[""], "Input",
- CellChangeTimes->{{4.0034763321131506`*^9, 
-  4.0034763347820344`*^9}},ExpressionUUID->"6a55220a-7f25-41ba-9ef5-\
-89ea00d56257"]
+  "Out[669]=",ExpressionUUID->"169e1c0a-a059-4f2e-b874-a0d98b031851"]
+}, Open  ]]
 },
 WindowSize->{1477.5, 816.},
-WindowMargins->{{Automatic, 255}, {-102, Automatic}},
+WindowMargins->{{Automatic, -9.75}, {15.75, Automatic}},
 FrontEndVersion->"13.0 for Microsoft Windows (64-bit) (February 4, 2022)",
 StyleDefinitions->"Default.nb",
 ExpressionUUID->"f1920551-5145-4cfb-8c39-d7b1e575a1ab"
@@ -1116,24 +1025,19 @@ CellTagsIndex->{}
 (*NotebookFileOutline
 Notebook[{
 Cell[CellGroupData[{
-Cell[580, 22, 27338, 791, 1950, "Input",ExpressionUUID->"7706d795-84a9-4d62-88a2-a07daef8cfae"],
+Cell[580, 22, 25757, 766, 1437, "Input",ExpressionUUID->"16827a45-723f-4147-9da0-2bfe3fbd0503"],
 Cell[CellGroupData[{
-Cell[27943, 817, 486, 12, 22, "Print",ExpressionUUID->"be32eeab-7224-4d07-b5fe-7fc8a18c6b52"],
-Cell[28432, 831, 492, 12, 22, "Print",ExpressionUUID->"b448acfc-aeec-429a-85d7-81189b59ce30"],
-Cell[28927, 845, 538, 15, 22, "Print",ExpressionUUID->"9f62d9ff-05ef-49c1-87a7-27726671e1e9"],
-Cell[29468, 862, 522, 14, 22, "Print",ExpressionUUID->"ad517346-3f7d-44be-bc75-85de7636188c"],
-Cell[29993, 878, 524, 14, 22, "Print",ExpressionUUID->"84394776-6fa1-403f-9e3f-355bcdc1b983"],
-Cell[30520, 894, 465, 11, 22, "Print",ExpressionUUID->"036b723a-a0cc-4f0c-b575-6b2289cb87b9"],
-Cell[30988, 907, 427, 11, 22, "Print",ExpressionUUID->"62f86364-e16b-4c01-a2cf-7632806c38af"],
-Cell[31418, 920, 448, 11, 22, "Print",ExpressionUUID->"8a8a8527-172f-4b28-a4a7-41e8f6f20909"],
-Cell[31869, 933, 481, 11, 22, "Print",ExpressionUUID->"8c6dff90-ddfe-42b7-9e59-c4dabeae3ada"]
+Cell[26362, 792, 715, 15, 22, "Print",ExpressionUUID->"a01e66a5-a176-4f84-ba04-e7b5b5a51c25"],
+Cell[27080, 809, 707, 15, 22, "Print",ExpressionUUID->"22dbc241-6178-4128-b0e3-2705275e0fc5"],
+Cell[27790, 826, 707, 15, 22, "Print",ExpressionUUID->"ad529a1c-4aa8-48ef-b9ab-7b79d92a22ff"],
+Cell[28500, 843, 709, 15, 22, "Print",ExpressionUUID->"0c01fa22-8543-45bb-85f8-e5d93c689c12"],
+Cell[29212, 860, 288, 5, 22, "Print",ExpressionUUID->"b2d3074c-6bff-4279-96f7-9d76892f7d63"]
 }, Open  ]]
 }, Open  ]],
 Cell[CellGroupData[{
-Cell[32399, 950, 179, 3, 28, "Input",ExpressionUUID->"a8071d6e-5a20-4953-b595-a589d2fcbc29"],
-Cell[32581, 955, 4607, 137, 189, "Output",ExpressionUUID->"a26136c1-d1c9-406c-9348-d4b7cd6f2622"]
-}, Open  ]],
-Cell[37203, 1095, 156, 3, 28, "Input",ExpressionUUID->"6a55220a-7f25-41ba-9ef5-89ea00d56257"]
+Cell[29549, 871, 182, 3, 28, "Input",ExpressionUUID->"8f9008a7-0751-4a75-b7ba-11266aba7b1d"],
+Cell[29734, 876, 4488, 130, 196, "Output",ExpressionUUID->"169e1c0a-a059-4f2e-b874-a0d98b031851"]
+}, Open  ]]
 }
 ]
 *)

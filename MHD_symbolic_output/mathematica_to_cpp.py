@@ -230,6 +230,26 @@ def main():
 
         print("All expressions passed count_ops().")
 
+        # Reject malformed Mathematica Part/function expressions before CSE.
+        malformed = [
+            (i, str(expr))
+            for i, expr in enumerate(expressions)
+            if any(
+                isinstance(node, sp.Function)
+                for node in sp.preorder_traversal(expr)
+            )
+        ]
+
+        if malformed:
+            print(
+                "ERROR: Function-like expressions found in the input. "
+                "The Mathematica export may contain malformed indexing.",
+                file=sys.stderr,
+            )
+            for i, expr in malformed[:5]:
+                print(f"  expression {i}: {expr}", file=sys.stderr)
+            raise ValueError("Malformed expressions; regenerate the Mathematica output.")
+
         layout = determine_layout(
             args.layout, len(expressions), args.directions
         )
