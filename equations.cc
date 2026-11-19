@@ -330,8 +330,8 @@ namespace mhd
     
     // check pressure
     double Uk,Um,buf;
-    Uk=(S0[1]*S0[1]+S0[2]*S0[2]+S0[3]*S0[3])/(S0[0]);
-    Um=S0[4]*S0[4]+S0[5]*S0[5]+S0[6]*S0[6];
+    Uk=0.5*(S0[1]*S0[1]+S0[2]*S0[2]+S0[3]*S0[3])/(S0[0]);
+    Um=0.5*(S0[4]*S0[4]+S0[5]*S0[5]+S0[6]*S0[6]);
     buf=Um+Uk;
     if ((S0[7]-buf)<pc){
       S0[7]=buf+pc;
@@ -339,14 +339,14 @@ namespace mhd
     ETA = (this->*setEta)(S0);
     
     Vector<double>& Sl=*V[1]; // State vector from lin. it.
-    Uk=(Sl[1]*Sl[1]+Sl[2]*Sl[2]+Sl[3]*Sl[3])/(Sl[0]);
-    Um=Sl[4]*Sl[4]+Sl[5]*Sl[5]+Sl[6]*Sl[6];
+    if (Sl[0]<rhc){
+      Sl[0]=rhc;
+    }
+    Uk=0.5*(Sl[1]*Sl[1]+Sl[2]*Sl[2]+Sl[3]*Sl[3])/(Sl[0]);
+    Um=0.5*(Sl[4]*Sl[4]+Sl[5]*Sl[5]+Sl[6]*Sl[6]);
     buf=Um+Uk;
     if ((Sl[7]-buf)<pc){
       Sl[7]=buf+pc;
-    }
-    if (Sl[0]<rhc){
-      Sl[0]=rhc;
     }
 
     checkDt();
@@ -611,8 +611,8 @@ namespace mhd
       if (v[i+3]*rhs<-5.0) v[i+3]=-5.0*v[i+0];
       
       // check pressure
-      Uk=(v[i+1]*v[i+1]+v[i+2]*v[i+2]+v[i+3]*v[i+3])/(v[i+0]);
-      Um=v[i+4]*v[i+4]+v[i+5]*v[i+5]+v[i+6]*v[i+6];
+      Uk=0.5*(v[i+1]*v[i+1]+v[i+2]*v[i+2]+v[i+3]*v[i+3])/(v[i+0]);
+      Um=0.5*(v[i+4]*v[i+4]+v[i+5]*v[i+5]+v[i+6]*v[i+6]);
       buf=Um+Uk;
       if ((v[i+7]-buf)<pc){
         v[i+7]=buf+pc;
@@ -676,7 +676,7 @@ namespace mhd
     iRh=1.0/Sl[0];
     iRh2=iRh*iRh;
     B2=Sl[4]*Sl[4]+Sl[5]*Sl[5]+Sl[6]*Sl[6];
-    buf=(Sl[1]*Sl[1]+Sl[2]*Sl[2]+Sl[3]*Sl[3])*iRh+B2;
+    buf=0.5*(Sl[1]*Sl[1]+Sl[2]*Sl[2]+Sl[3]*Sl[3])*iRh+0.5*B2;
     
     p=GAMMA*(GAMMA-1.0)*(Sl[7]-buf); // gamma*p
     a=(p+B2)*iRh;
@@ -765,8 +765,8 @@ namespace mhd
 //     double iRh, Uk,Um, p, E1, E2, E3;
 // 
 //     iRh = 1.0 / v[0];
-//     Uk = iRh*(v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
-//     Um = v[4] * v[4] + v[5] * v[5] + v[6] * v[6];
+//     Uk = 0.5*iRh*(v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
+//     Um = 0.5*(v[4] * v[4] + v[5] * v[5] + v[6] * v[6]);
 //     p = (GAMMA-1.0)*(v[7] - Um - Uk);
 //     E1 = (v[3] * v[5] - v[2] * v[6])*iRh + ETA*v[8];
 //     E2 = (v[1] * v[6] - v[3] * v[4])*iRh + ETA*v[9];

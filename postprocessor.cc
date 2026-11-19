@@ -73,8 +73,8 @@ namespace mhd
       comp_quan[q][5]=uh[q][5];
       comp_quan[q][6]=uh[q][6];
       comp_quan[q][7]=((5./3.)-1.)*(uh[q][7]  // p
-              -(uh[q][1]*uh[q][1]+uh[q][2]*uh[q][2]+uh[q][3]*uh[q][3])*iRh
-              -(uh[q][4]*uh[q][4]+uh[q][5]*uh[q][5]+uh[q][6]*uh[q][6]));
+              -0.5*(uh[q][1]*uh[q][1]+uh[q][2]*uh[q][2]+uh[q][3]*uh[q][3])*iRh
+              -0.5*(uh[q][4]*uh[q][4]+uh[q][5]*uh[q][5]+uh[q][6]*uh[q][6]));
       comp_quan[q][8]=uh[q][8];     // J
       comp_quan[q][9]=uh[q][9];
       comp_quan[q][10]=uh[q][10];

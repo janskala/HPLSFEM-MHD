@@ -461,52 +461,6 @@ namespace mhd
         // Then assemble the entries of the local stiffness matrix and right
         // hand side vector.
         double w_e = .0;
-        double vmamax = 0.0;
-        double etaDt = 1e99;
-        double etaMax = 0.0;
-        double meanJ = 0.0;
-        double GJ = 0.0;
-        const double eta_ref = 1e-4;
-        const double h = cell->diameter();
-
-        for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
-        {
-          mhdeq->set_state_vector_for_qp(pVecVec, pVecTen, q_point);
-          vmamax = std::max(vmamax, mhdeq->getVma());
-          etaDt = std::min(etaDt, mhdeq->getEtaDt());
-          etaMax = std::max(etaMax, mhdeq->getEta());
-          double J = 0.0;
-          for (unsigned int i = 0; i < 3; i++)
-          {
-            J += std::pow(old_sv[q_point][8 + i], 2);
-            for (unsigned int j = 0; j < dim; j++)
-            {
-              double g = old_sg[q_point][1 + i][j];
-              w_e = g * g; // momentum grad
-              g = old_sg[q_point][8 + i][j];
-              GJ += g * g;
-            }
-          }
-          meanJ += J;
-        }
-        meanJ = std::clamp(std::pow(1 + meanJ / n_q_points, 0.125), 1.0, 4.0);
-
-        // characteristic timestep
-        double dtK = 0.5 * h / (vmamax + 1e-10);
-        dtK = std::min(dtK, etaDt);
-        double rK = std::min(1.0, mhdeq->getDt() / dtK);
-
-        // new resistive weighting
-        double eta_ratio = std::min(1.0, etaMax / eta_ref);
-        double sK = std::pow(rK, 0.25) * std::pow(1.0 + 0.4 * std::log(eta_ratio), 0.5);
-        sK = std::clamp(sK, 1.0, 4.0);
-
-        // gradient normalization
-        const double C_thr = 2.0;
-        double grad_metric = w_e * h;
-        grad_metric = 0.0;  // grad_metric>C_thr?grad_metric-C_thr:0.0;
-        double CJ = GJ * h; // curvature of J
-        CJ = 0.0;           // CJ>C_thr? CJ-C_thr : 0.0;
 
         // final weight: favor stronger weighting for smaller elements, but clamp
         const double alpha = 0.02;
@@ -1148,8 +1102,8 @@ namespace mhd
                 break;
               case 7: // pressure
                 RHSvalue = lv[p][k];
-                Uk = (lv[p][1] * lv[p][1] + lv[p][2] * lv[p][2] + lv[p][3] * lv[p][3]) / (lv[p][0]);
-                Um = lv[p][4] * lv[p][4] + lv[p][5] * lv[p][5] + lv[p][6] * lv[p][6];
+                Uk = 0.5*(lv[p][1] * lv[p][1] + lv[p][2] * lv[p][2] + lv[p][3] * lv[p][3]) / (lv[p][0]);
+                Um = 0.5*(lv[p][4] * lv[p][4] + lv[p][5] * lv[p][5] + lv[p][6] * lv[p][6]);
                 buf = Um + Uk;
                 if ((RHSvalue - buf) < 1e-6)
                   RHSvalue = buf + 1e-6;
