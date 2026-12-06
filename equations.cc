@@ -45,9 +45,6 @@ namespace mhd
     newdt=dt=1e-6;
     vmax=0.0;
     ETAmax=1e-8;
-    time=nullptr;
-    boxP1=boxP2=nullptr;
-    
     for(unsigned int i=0;i<Ne;i++){
 //       Flx[0][i]=Flx[1][i]=Flx[2][i]=0.0;
       for(unsigned int j=0;j<Nv;j++){
@@ -61,9 +58,10 @@ namespace mhd
     pars.prm.enter_subsection("Simulation");
     {
       GAMMA=pars.prm.get_double("gamma");
-      ETAmet=pars.prm.get_double("eta method");
-      ETApar1=pars.prm.get_double("eta param 1");
-      ETApar2=pars.prm.get_double("eta param 2");
+      const int eta_method=pars.prm.get_integer("eta method");
+      const double eta_parameter1=pars.prm.get_double("eta param 1");
+      const double eta_parameter2=pars.prm.get_double("eta param 2");
+      eta_model=makeResistivityModel(eta_method, eta_parameter1, eta_parameter2);
     }
     pars.prm.leave_subsection();
     pars.prm.enter_subsection("Numerics");
@@ -75,26 +73,7 @@ namespace mhd
     
     NRLin=false;
     
-    switch(ETAmet){
-      case 0:
-        setEta=&MHDequations::setEtaConst;
-        break;
-      case 1:
-        setEta=&MHDequations::setEtaJ;
-        break;
-      case 2:
-        setEta=&MHDequations::setEtaVD;
-        break;
-    }
-    
-    
     ETAg[0]=ETAg[1]=ETAg[2]=0.0;
-    
-    BCp[0]=&MHDequations::constantBC;
-    BCp[1]=&MHDequations::freeBC;
-    BCp[2]=&MHDequations::noFlowBC;
-    BCp[3]=&MHDequations::mirrorBC;
-    BCp[4]=&MHDequations::vortexBC;
     
     for(unsigned int i=0;i<Nv;i++){
       fev[i] = new double[Nv];
@@ -215,30 +194,11 @@ namespace mhd
   }
 
   template <int dim>
-  double MHDequations<dim>::getGamma() const
-  {
-    return GAMMA;
-  }
-  
-  template <int dim>
-  void MHDequations<dim>::setTimeRef(double *t)
-  {
-    time=t;
-  }
-  
-  template <int dim>
   void MHDequations<dim>::useNRLinearization(bool bl)
   {
     NRLin=bl;
   }
-  
-  template <int dim>
-  void MHDequations<dim>::setBoxRef(Point<dim> *P1,Point<dim> *P2)
-  {
-    boxP1=P1;
-    boxP2=P2;
-  }
-  
+
   template <int dim>
   void MHDequations<dim>::setThetaMethod()
   {
@@ -320,7 +280,8 @@ namespace mhd
   template <int dim>
   void MHDequations<dim>::set_state_vector_for_qp(std::vector<Vector<double> >* Vqp[],
                         std::vector<std::vector<Tensor<1,dim> > >* Gqp[],
-                        const unsigned int qp)
+                        const unsigned int qp,
+                        const bool estimate_dt)
   {
     // set state vector values
     for(int k = 0; k <= 2+DIRK.stage; k++)
@@ -346,7 +307,7 @@ namespace mhd
     if ((S0[7]-buf)<pc){
       S0[7]=buf+pc;
     }
-    ETA = (this->*setEta)(S0);
+    ETA = getEta(S0);
     
     Vector<double>& Sl=*V[1]; // State vector from lin. it.
     if (Sl[0]<rhc){
@@ -359,7 +320,8 @@ namespace mhd
       Sl[7]=buf+pc;
     }
 
-    checkDt();
+    if (estimate_dt)
+      checkDt();
   }
   
   template <int dim>
@@ -732,6 +694,7 @@ namespace mhd
   void MHDequations<dim>::resetDtEstimate()
   {
     newdt=1e99;
+    vmax=0.0;
   }
   
   template <int dim>

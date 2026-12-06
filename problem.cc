@@ -2,6 +2,9 @@
 #include <cstdio>
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <fstream>
+#include <filesystem>
 
 #include "problem.h"
 
@@ -112,6 +115,10 @@ namespace mhd
       linmaxIt = pars.prm.get_integer("Number of linearizations");
       linPrec = pars.prm.get_double("Linearization tolerance");
       linLevel = pars.prm.get_integer("Simple level");
+      checkpointSavePeriod =
+          pars.prm.get_double("Checkpoint save period");
+      startStateFile =
+          pars.prm.get("Start state");
       gausIntOrd = pars.prm.get_integer("Gauss int ord");
       intMethod = pars.prm.get_integer("Time integration");
     }
@@ -145,8 +152,6 @@ namespace mhd
     }
     pars.prm.leave_subsection();
 
-    pars.setBC(&BCmap[0]); // sets kind of BC for six box sides
-
     switch (initCond)
     {
     case 0:
@@ -164,7 +169,10 @@ namespace mhd
     }
 
     mhdeq = new MHDequations<dim>(pars, mpi_communicator);
-    mhdeq->setBoxRef(&boxP1, &boxP2);
+    const std::array<unsigned int, 6> boundary_types =
+        pars.getBoundaryTypes();
+    for (unsigned int side = 0; side < boundary_types.size(); ++side)
+      boundary_conditions[side] = makeBoundaryCondition<dim>(boundary_types[side]);
 
     switch (intMethod)
     {
@@ -264,7 +272,6 @@ namespace mhd
                          locally_owned_dofs,
                          sparsity_pattern,
                          mpi_communicator);
-
     solution.reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
     lin_solution.reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
     old_solution.reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
@@ -289,13 +296,116 @@ namespace mhd
   }
 
   template <int dim>
-  void MHDProblem<dim>::assemble_system(const bool allow_local_freezing,
-                                        const bool count_cell_statistics)
+  void MHDProblem<dim>::save_state(const double time,
+                                   const unsigned int time_step,
+                                   const unsigned int output_counter)
+  {
+    const std::string checkpoint =
+        "results/checkpoint-" +
+        Utilities::int_to_string(time_step, 8);
+    std::filesystem::create_directories("results");
+
+    std::vector<const LA::MPI::Vector *> vectors;
+    vectors.push_back(&solution);
+    vectors.push_back(&old_solution);
+    SolutionTransfer<dim, LA::MPI::Vector> solution_transfer(dof_handler);
+    solution_transfer.prepare_for_serialization(vectors);
+    triangulation.save(checkpoint + ".mesh");
+
+    if (Utilities::MPI::this_mpi_process(mpi_communicator) == 0)
+    {
+      const std::string temporary = checkpoint + ".metadata.tmp";
+      std::ofstream file(temporary, std::ios::binary);
+      AssertThrow(file,
+                  ExcMessage("Could not write native state metadata."));
+      const uint32_t magic = 0x484d4453U;
+      const uint32_t version = 1;
+      const double dt = mhdeq->getDt();
+      file.write(reinterpret_cast<const char *>(&magic), sizeof(magic));
+      file.write(reinterpret_cast<const char *>(&version), sizeof(version));
+      file.write(reinterpret_cast<const char *>(&time), sizeof(time));
+      file.write(reinterpret_cast<const char *>(&dt), sizeof(dt));
+      file.write(reinterpret_cast<const char *>(&time_step), sizeof(time_step));
+      file.write(reinterpret_cast<const char *>(&output_counter),
+                 sizeof(output_counter));
+      file.close();
+      std::filesystem::rename(temporary, checkpoint + ".metadata");
+    }
+    pcout << "Checkpoint saved: " << checkpoint << std::endl;
+  }
+
+  template <int dim>
+  bool MHDProblem<dim>::load_state()
+  {
+    const std::string metadata = startStateFile + ".metadata";
+    if (!std::filesystem::exists(metadata))
+    {
+      pcout << "Start state checkpoint not found: " << startStateFile
+            << ". Starting from time zero." << std::endl;
+      return false;
+    }
+
+    double time = 0.0;
+    double dt = 1e-6;
+    unsigned int time_step = 0;
+    unsigned int output_counter = 0;
+    if (Utilities::MPI::this_mpi_process(mpi_communicator) == 0)
+    {
+      std::ifstream file(metadata, std::ios::binary);
+      AssertThrow(file,
+                  ExcMessage("Could not read native state metadata."));
+      uint32_t magic = 0;
+      uint32_t version = 0;
+      file.read(reinterpret_cast<char *>(&magic), sizeof(magic));
+      file.read(reinterpret_cast<char *>(&version), sizeof(version));
+      AssertThrow(magic == 0x484d4453U && version == 1,
+                  ExcMessage("Unsupported native state checkpoint format."));
+      file.read(reinterpret_cast<char *>(&time), sizeof(time));
+      file.read(reinterpret_cast<char *>(&dt), sizeof(dt));
+      file.read(reinterpret_cast<char *>(&time_step), sizeof(time_step));
+      file.read(reinterpret_cast<char *>(&output_counter),
+                 sizeof(output_counter));
+    }
+
+    MPI_Bcast(&time, 1, MPI_DOUBLE, 0, mpi_communicator);
+    MPI_Bcast(&dt, 1, MPI_DOUBLE, 0, mpi_communicator);
+    MPI_Bcast(&time_step, 1, MPI_UNSIGNED, 0, mpi_communicator);
+    MPI_Bcast(&output_counter, 1, MPI_UNSIGNED, 0, mpi_communicator);
+
+    LA::MPI::Vector solution_owned;
+    LA::MPI::Vector old_solution_owned;
+    solution_owned.reinit(locally_owned_dofs, mpi_communicator);
+    old_solution_owned.reinit(locally_owned_dofs, mpi_communicator);
+    std::vector<LA::MPI::Vector *> vectors;
+    vectors.push_back(&solution_owned);
+    vectors.push_back(&old_solution_owned);
+    SolutionTransfer<dim, LA::MPI::Vector> solution_transfer(dof_handler);
+    solution_transfer.deserialize(vectors);
+
+    solution.reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
+    old_solution.reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
+    solution = solution_owned;
+    old_solution = old_solution_owned;
+    solution.update_ghost_values();
+    old_solution.update_ghost_values();
+
+    restoredTime = time;
+    restoredDt = dt;
+    restoredTimeStep = time_step;
+    restoredOutputCounter = output_counter;
+    mhdeq->setDt(dt);
+    pcout << "Checkpoint restored: " << startStateFile
+          << " at time " << time
+          << ", time step " << time_step << std::endl;
+    return true;
+  }
+
+  template <int dim>
+  void MHDProblem<dim>::assemble_system(const bool estimate_dt)
   {
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "assembly");
 #endif
-    mhdeq->resetDtEstimate();
     double *weights = mhdeq->getWeights();
     QGauss<dim> quadrature_formula(FEO + gausIntOrd);
     QGauss<dim - 1> face_quadrature_formula(FEO + gausIntOrd);
@@ -372,11 +482,11 @@ namespace mhd
 
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
 
-    std::vector<Vector<double>> rhs_values(n_q_points, Vector<double>(Ne));
     std::vector<Vector<double>> face_state_values(n_f_q_points,
                                                    Vector<double>(Nv));
-    std::vector<double> dn(dofs_per_cell);
     std::vector<unsigned int> comp(dofs_per_cell);
+    std::vector<std::array<double, Ne>> weighted_operator_values(
+        dofs_per_cell);
     for (unsigned int i = 0; i < dofs_per_cell; ++i)
       comp[i] = fe.system_to_component_index(i).first;
 
@@ -387,13 +497,9 @@ namespace mhd
     typename DoFHandler<dim>::active_cell_iterator cell = dof_handler.begin_active(),
                                                    endc = dof_handler.end(); //,
                                                                              //                                                    cells = dof_handler_s.begin_active();
-    unsigned int cellNo = 0;
-    for (; cell != endc; ++cell, ++cellNo)
+    for (; cell != endc; ++cell)
       if (cell->is_locally_owned())
       {
-        if (count_cell_statistics)
-          ++total_cell_assemblies;
-
         cell_matrix = 0;
         cell_rhs = 0;
 
@@ -402,56 +508,12 @@ namespace mhd
 
         cell->get_dof_indices(local_dof_indices);
 
-        double w_e = std::pow(
-            2.0, 0.02 * (static_cast<double>(cell->level()) - 6));
-        w_e = std::clamp(w_e, 0.9, 1.1);
+        const double w_e = std::clamp(
+            std::exp2(0.02 * (static_cast<double>(cell->level()) - 6)),
+            0.9,
+            1.1);
 
-        bool freeze_linearization = false;
-        if (allow_local_freezing)
-        {
-          double max_update = 0.0;
-          for (const types::global_dof_index dof : local_dof_indices)
-            max_update =
-                std::max(max_update,
-                         std::abs(lin_solution[dof] - solution[dof]));
-          freeze_linearization = max_update < 0.1 * linPrec;
-        }
-
-        if (freeze_linearization)
-        {
-          if (count_cell_statistics)
-            ++skipped_cell_assemblies;
-
-          fe_values.get_function_values(lin_solution, lin_sv);
-
-          for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
-          {
-            const double weighted_JxW = fe_values.JxW(q_point) * w_e;
-            for (unsigned int i = 0; i < dofs_per_cell; ++i)
-            {
-              const unsigned int ci = comp[i];
-              const double phi_i = fe_values.shape_value(i, q_point);
-              const double weighted_component_JxW =
-                  weights[ci] * weighted_JxW;
-              cell_rhs(i) += lin_sv[q_point][ci] * phi_i *
-                             weighted_component_JxW;
-
-              for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                if (comp[j] == ci)
-                  cell_matrix(i, j) +=
-                      phi_i * fe_values.shape_value(j, q_point) *
-                      weighted_component_JxW;
-            }
-          }
-
-          constraints.distribute_local_to_global(cell_matrix,
-                                                 cell_rhs,
-                                                 local_dof_indices,
-                                                 system_matrix,
-                                                 system_rhs);
-          continue;
-        }
-
+        const bool cell_uses_newton = cell->level() > linLevel;
         fe_values.get_function_values(old_solution, old_sv);
         fe_values.get_function_gradients(old_solution, old_sg);
         fe_values.get_function_values(lin_solution, lin_sv);
@@ -461,285 +523,86 @@ namespace mhd
           fe_values.get_function_values(DIRK[i], *(pVecVec[2 + i]));
           fe_values.get_function_gradients(DIRK[i], *(pVecTen[2 + i]));
         }
-        //         fe_values.get_function_values(residue, cell_residue);
-        //         fes_values.get_function_values(eta, eta_v);
-        //         fes_values.get_function_gradients(eta, eta_g);
 
-        mhdeq->rhs.vector_value_list(fe_values.get_quadrature_points(),
-                                     rhs_values);
-
-        // determine error on the cell for choosing way of constructing matrix
-        /*double maxErr=0.0;
-        for(unsigned int q_point=0; q_point<n_q_points; ++q_point)
-          for(unsigned int i=0; i<Nv; i++){
-            double er=std::fabs(cell_residue[q_point](i));
-            if (er>maxErr) maxErr=er;
-          }
-
-        if (maxErr<linPrec*1e-1){  // directly copy old linearization value into new linearization
-          for(unsigned int point=0; point<n_q_points; ++point){
-
-            for(unsigned int i=0; i<dofs_per_cell; ++i){
-              const unsigned int cmp_i = fe.system_to_component_index(i).first;
-              cell_rhs(i) += lin_sv[point][cmp_i]*
-                                fe_values.shape_value(i,point)*
-                                fe_values.JxW(point);
-
-              cell_matrix(i,i) += fe_values.shape_value(i,point)*
-                                fe_values.shape_value(i,point)*
-                                fe_values.JxW(point);
-            }
-          }
-        }else{*/
-        // regular matrix construction
-        mhdeq->useNRLinearization(cell->level() > linLevel /* || maxErr>linPrec*1e3*/); // No N-R lin.
-
-        // Then assemble the entries of the local stiffness matrix and right
-        // hand side vector.
-        // final weight: favor stronger weighting for smaller elements, but clamp
+        mhdeq->setThetaMethod();
+        mhdeq->useNRLinearization(cell_uses_newton);
+        std::array<double, Ne> weighted_rhs_terms;
         for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
         {
-          mhdeq->set_state_vector_for_qp(pVecVec, pVecTen, q_point);
-          //mhdeq->dumpenOsc(unsigned(cell->level()) == meshMaxLev, shockIndicator(cellNo) > meshRefGrad);
+          mhdeq->set_state_vector_for_qp(pVecVec,
+                                         pVecTen,
+                                         q_point,
+                                         estimate_dt);
           mhdeq->setFEvals(fe_values, q_point);
           mhdeq->calucate_matrix_rhs(operator_matrixes, cell_rhs_lin);
 
           const double weighted_JxW = fe_values.JxW(q_point) * w_e;
-          // Each FE_Q DoF has one active variable column.
+          for (unsigned int m = 0; m < Ne; ++m)
+            weighted_rhs_terms[m] =
+                cell_rhs_lin(m) * weights[m] * weighted_JxW;
+
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+          {
+            const unsigned int ci = comp[i];
+            for (unsigned int m = 0; m < Ne; ++m)
+              weighted_operator_values[i][m] =
+                  operator_matrixes[i](m, ci) * weights[m];
+          }
+
           for (unsigned int i = 0; i < dofs_per_cell; i++)
           {
             const unsigned int ci = comp[i];
-            for (unsigned int j = 0; j < dofs_per_cell; j++)
+            double rhs_contribution = 0.0;
+            for (unsigned int l = 0; l < Ne; ++l)
+              rhs_contribution +=
+                  operator_matrixes[i](l, ci) * weighted_rhs_terms[l];
+            cell_rhs(i) += rhs_contribution;
+
+            for (unsigned int j = i; j < dofs_per_cell; j++)
             {
               const unsigned int cj = comp[j];
+              double matrix_contribution = 0.0;
               for (unsigned int m = 0; m < Ne; m++)
-                cell_matrix(i, j) +=
-                    operator_matrixes[i](m, ci) *
-                    operator_matrixes[j](m, cj) *
-                    weights[m] * weighted_JxW;
+                matrix_contribution +=
+                    weighted_operator_values[i][m] *
+                    operator_matrixes[j](m, cj);
+              matrix_contribution *= weighted_JxW;
+              cell_matrix(i, j) += matrix_contribution;
+              if (i != j)
+                cell_matrix(j, i) += matrix_contribution;
             }
-            // Assembling the right hand side
-            for (unsigned int l = 0; l < Ne; l++)
-              cell_rhs(i) += operator_matrixes[i](l, ci) *
-                             (rhs_values[q_point](l) + cell_rhs_lin(l)) *
-                             weights[l] * weighted_JxW;
+          }
+        }
 
-          } // end of i-loop
-        } // end of q-points
-        // Boundary conditions
         for (unsigned int face_number = 0; face_number < GeometryInfo<dim>::faces_per_cell; ++face_number)
         {
           if (!cell->face(face_number)->at_boundary())
             continue;
 
+          const types::boundary_id boundary_id =
+              cell->face(face_number)->boundary_id();
+          AssertThrow(boundary_id < boundary_conditions.size(),
+                      ExcMessage("Boundary face has an unrecognized boundary id"));
           fe_face_values.reinit(cell, face_number);
-
-          const double h_face =
-              std::max(cell->face(face_number)->measure(), 1e-12);
-
-          const double h =
-              (dim > 1) ? std::pow(h_face, 1.0 / (dim - 1)) : h_face;
-
-          const double p = static_cast<double>(fe.degree);
-
-          // Weak Neumann stabilization.
-          const double beta_base = h / (p + 1.0);
-
-          const double beta_rho = 0.01 * beta_base;
-          const double beta_pi  = 0.02 * beta_base;
-          const double beta_Bn  = 0.00 * beta_base;
-          const double beta_p   = 0.00 * beta_base;
-          const double beta_J   = 0.00 * beta_base;
-          const double beta_divB = .01 * beta_base;
-
-          fe_face_values.get_function_values(lin_solution, face_state_values);
-
-          for (unsigned int q = 0; q < n_f_q_points; ++q)
-          {
-            const Tensor<1,dim> n = fe_face_values.normal_vector(q);
-            const double JxW = fe_face_values.JxW(q);
-            const Vector<double> &state = face_state_values[q];
-            const double rho = std::max(state[0], 0.1);
-            const double gamma_minus_one = mhdeq->getGamma() - 1.0;
-
-            std::array<double, Nv> pressure_derivatives{};
-            pressure_derivatives[0] =
-                gamma_minus_one *
-                (state[1] * state[1] + state[2] * state[2] +
-                 state[3] * state[3]) /
-                (2.0 * rho * rho);
-            for (unsigned int k = 1; k <= 3; ++k)
-              pressure_derivatives[k] =
-                  -gamma_minus_one * state[k] / rho;
-            for (unsigned int k = 4; k <= 6; ++k)
-              pressure_derivatives[k] =
-                  -gamma_minus_one * state[k];
-            pressure_derivatives[7] = gamma_minus_one;
-
-            // ------------------------------------------------------------
-            // Normal derivatives of all local basis functions.
-            // ------------------------------------------------------------
-            for (unsigned int i = 0; i < dofs_per_cell; ++i)
-              dn[i] = fe_face_values.shape_grad(i, q) * n;
-
-
-            // ------------------------------------------------------------
-            // Boundary stabilization.
-            //
-            // rho, pi, J:
-            //      weak free-Neumann stabilization
-            //
-            // pressure:
-            //      stabilize dp/dn using the linearized pressure gradient
-            //
-            // B:
-            //      stabilize ONLY d(B.n)/dn
-            //
-            // This avoids directly suppressing tangential magnetic
-            // components while keeping the normal magnetic field controlled.
-            // ------------------------------------------------------------
-
-            for (unsigned int i = 0; i < dofs_per_cell; ++i)
-            {
-              const unsigned int ci = comp[i];
-
-              double beta_i = 0.0;
-
-              if (ci == 0)
-                beta_i = beta_rho;
-              else if (ci >= 1 && ci <= 3)
-                beta_i = beta_pi;
-              else if (ci >= 8 && ci <= 10)
-                beta_i = beta_J;
-
-              // ----------------------------------------------------------
-              // Scalar/vector components other than B:
-              //
-              //     beta * (du/dn)(dv/dn)
-              //
-              // Only identical physical components are coupled.
-              // ----------------------------------------------------------
-              if (beta_i != 0.0)
-              {
-                for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                {
-                  if (comp[j] != ci)
-                    continue;
-
-                  cell_matrix(i,j) +=
-                      beta_i * dn[i] * dn[j] * JxW;
-                }
-              }
-
-              // ----------------------------------------------------------
-              // Magnetic field:
-              //
-              //     B_n = B . n
-              //
-              // stabilize:
-              //
-              //     d(B_n)/dn
-              //
-              // = sum_a n_a dB_a/dn
-              //
-              // Therefore the coupling is n_i n_j.
-              // ----------------------------------------------------------
-              if (ci >= 4 && ci <= 6)
-              {
-                const unsigned int di = ci - 4;
-
-                // In 2D, B_z is tangential and therefore has no
-                // contribution to B.n.
-                const double ni = (di < dim) ? n[di] : 0.0;
-
-                if (ni != 0.0)
-                {
-                  for (unsigned int j = 0; j < dofs_per_cell; ++j)
-                  {
-                    const unsigned int cj = comp[j];
-
-                    if (cj < 4 || cj > 6)
-                      continue;
-
-                    const unsigned int dj = cj - 4;
-                    const double nj = (dj < dim) ? n[dj] : 0.0;
-
-                    if (nj == 0.0)
-                      continue;
-
-                    cell_matrix(i,j) +=
-                        beta_Bn *
-                        ni * nj *
-                        dn[i] * dn[j] *
-                        JxW;
-                  }
-                }
-              }
-            }
-
-            for (unsigned int i = 0; i < dofs_per_cell; ++i)
-            {
-              const double g_i = pressure_derivatives[comp[i]] * dn[i];
-              if (g_i == 0.0)
-                continue;
-
-              for (unsigned int j = 0; j < dofs_per_cell; ++j)
-              {
-                const double g_j = pressure_derivatives[comp[j]] * dn[j];
-                if (g_j == 0.0)
-                  continue;
-
-                cell_matrix(i, j) += beta_p * g_i * g_j * JxW;
-              }
-            }
-
-            // ------------------------------------------------------------
-            // Boundary divergence stabilization:
-            //
-            //     R_divB = div(B)
-            //
-            //     div(B) = dBx/dx + dBy/dy [+ dBz/dz]
-            //
-            // Penalize beta_divB * (div B)^2 on boundary faces.
-            // ------------------------------------------------------------
-            for (unsigned int i = 0; i < dofs_per_cell; ++i)
-            {
-              const unsigned int ci = comp[i];
-              double divB_i = 0.0;
-              if (ci >= 4 && ci <= 6)
-              {
-                const unsigned int a = ci - 4;
-                if (a < dim)
-                  divB_i = fe_face_values.shape_grad(i, q)[a];
-              }
-
-              if (divB_i == 0.0)
-                continue;
-
-              for (unsigned int j = 0; j < dofs_per_cell; ++j)
-              {
-                const unsigned int cj = comp[j];
-                double divB_j = 0.0;
-                if (cj >= 4 && cj <= 6)
-                {
-                  const unsigned int a = cj - 4;
-                  if (a < dim)
-                    divB_j = fe_face_values.shape_grad(j, q)[a];
-                }
-                if (divB_j == 0.0)
-                  continue;
-
-                cell_matrix(i, j) +=
-                    beta_divB *
-                    divB_i * divB_j *
-                    JxW;
-              }
-            }
-          }
+          if (boundary_conditions[boundary_id]->needs_state_values())
+            fe_face_values.get_function_values(lin_solution,
+                                               face_state_values);
+          const BoundaryAssemblyData<dim> boundary_data{
+              fe_face_values,
+              face_state_values,
+              comp,
+              cell->face(face_number)->measure(),
+              static_cast<unsigned int>(fe.degree),
+              weights[11],
+              current_time,
+              boxP1,
+              boxP2};
+          boundary_conditions[boundary_id]->assemble(boundary_data,
+                                                     cell_matrix,
+                                                     cell_rhs);
         }
 
-        // The transfer from local degrees of freedom into the global matrix
-        // TODO: Matrix is symetric, optimalization is possible!
+        // Transfer the local system into the global matrix.
         constraints.distribute_local_to_global(cell_matrix,
                                                cell_rhs,
                                                local_dof_indices,
@@ -879,47 +742,72 @@ namespace mhd
     }
 
     GridGenerator::subdivided_hyper_rectangle(triangulation, rep, boxP1, boxP2, true); // set box and colorize boundaries
-    triangulation.refine_global(initSplit);
+    bool resume = false;
+    if (!startStateFile.empty())
+    {
+      const std::string metadata = startStateFile + ".metadata";
+      if (std::filesystem::exists(metadata))
+      {
+        triangulation.load(startStateFile + ".mesh");
+        resume = true;
+      }
+      else
+      {
+        pcout << "Start state checkpoint not found: " << startStateFile
+              << ". Starting from time zero." << std::endl;
+      }
+    }
+    if (!resume)
+      triangulation.refine_global(initSplit);
     mhdeq->setMinh(GridTools::minimal_cell_diameter(triangulation) / FEO);
     setup_system();
+    if (resume)
+      resume = load_state();
     pcout << "   initial mesh, ndofs: " << dof_handler.n_dofs() << std::endl;
 
-    auto last_n_dofs = dof_handler.n_dofs();
-    pcout << "Refine gradients in initial conditions..." << std::endl;
-    for (unsigned int i = 0; i < initRefin; i++)
-    { // 5
-      project_initial_conditions();
-      // mhdeq->checkOverflow(distributed_solution,distributed_solution); //check overflow
-      //(mhdeq->*(mhdeq->setEta))(distributed_solution,eta,eta_dist);
-      // refine_grid_simple();  // error estimator does not work
-      setShockSmoothCoef(); // set refinement coeficients
-      refine_grid_rule();
-      pcout << "   " << i << ". initial refinement, ndofs: "
+    if (!resume)
+    {
+      auto last_n_dofs = dof_handler.n_dofs();
+      pcout << "Refine gradients in initial conditions..." << std::endl;
+      for (unsigned int i = 0; i < initRefin; i++)
+      { // 5
+        project_initial_conditions();
+        setShockSmoothCoef();
+        refine_grid_rule();
+        pcout << "   " << i << ". initial refinement, ndofs: "
+              << dof_handler.n_dofs() << std::endl;
+        if (last_n_dofs == dof_handler.n_dofs())
+          break;
+        last_n_dofs = dof_handler.n_dofs();
+      }
+      pcout << "   Number of active cells:       "
+            << triangulation.n_active_cells() << std::endl;
+      pcout << "   Number of degrees of freedom: "
             << dof_handler.n_dofs() << std::endl;
-      if (last_n_dofs == dof_handler.n_dofs())
-        break;
-      last_n_dofs = dof_handler.n_dofs();
+      pcout << "   Setting initial conditions..." << std::endl;
+
+      project_initial_conditions();
+      corrections();
+      mhdeq->setNewDt();
+
+      pcout << "   First output." << std::endl;
+      old_solution = solution;
+      setShockSmoothCoef();
+      output_results(output_counter++, 0.0);
     }
-    pcout << "   Number of active cells:       "
-          << triangulation.n_active_cells() << std::endl;
-    pcout << "   Number of degrees of freedom: "
-          << dof_handler.n_dofs() << std::endl;
-    pcout << "   Setting initial conditions..." << std::endl;
-
-    project_initial_conditions();
-    // mhdeq->checkOverflow(distributed_solution,distributed_solution); //check overflow
-    corrections();
-    //(mhdeq->*(mhdeq->setEta))(distributed_solution,eta,eta_dist);
-    // mhdeq->checkDt(solution);         // find and set dt
-    mhdeq->setNewDt();
-
-    pcout << "   First output." << std::endl;
-    old_solution = solution;
-    setShockSmoothCoef(); // set refinement coeficients
-    output_results(output_counter++, 0.0);
-    double time;
-    mhdeq->setTimeRef(&time);
-    for (time = 0.0; time < totalTime;)
+    else
+    {
+      time_step = restoredTimeStep;
+      output_counter = restoredOutputCounter;
+      lin_solution = old_solution;
+    }
+    double time = resume ? restoredTime : 0.0;
+    double next_checkpoint_time =
+        checkpointSavePeriod > 0.0
+            ? (std::floor(time / checkpointSavePeriod) + 1.0) *
+                  checkpointSavePeriod
+            : std::numeric_limits<double>::infinity();
+    for (; time < totalTime;)
     {
       if (time_step % 10 == 0)
         pcout << "Time: " << time << ", time step: " << time_step << std::endl;
@@ -965,31 +853,19 @@ namespace mhd
 //                  " vmax="<<mhdeq->getVmax()<<" "<<overflow<<std::endl;
       }
       */
-      skipped_cell_assemblies = 0;
-      total_cell_assemblies = 0;
+      current_time = time;
       (this->*timeStepInt)(iter, sitr);
 
-      const unsigned int global_skipped_cell_assemblies =
-          Utilities::MPI::sum(skipped_cell_assemblies, mpi_communicator);
-      const unsigned int global_total_cell_assemblies =
-          Utilities::MPI::sum(total_cell_assemblies, mpi_communicator);
-      const double skipped_percentage =
-          global_total_cell_assemblies == 0
-              ? 0.0
-              : 100.0 * global_skipped_cell_assemblies /
-                    global_total_cell_assemblies;
-
-      //(mhdeq->*(mhdeq->setEta))(distributed_solution,eta,eta_dist);
       // mhdeq->checkDt(solution);
       if (time_step % 1 == 0)
-        pcout << "l. it.: " << iter+1 << " s. it.:" << sitr
+      {
+        pcout << "l. it.: " << iter << " s. it.:" << sitr
               << " dt=" << mhdeq->getDt()
               << " vmax=" << mhdeq->getVmax()
               << " Etamax=" << mhdeq->getEtaMax()
-              << " skipped=" << skipped_percentage << "% ("
-              << global_skipped_cell_assemblies << "/"
-              << global_total_cell_assemblies << " cell assemblies)"
-              << std::endl;
+              << " lin update=" << lastLinearizationUpdate;
+        pcout << std::endl;
+      }
 
       if (output_counter * outputFreq <= time)
       {
@@ -1000,6 +876,7 @@ namespace mhd
 
       time_step++;
       time += mhdeq->getDt();
+      current_time = time;
       mhdeq->setNewDt();
 
       if (time_step % 5 == 0)
@@ -1011,30 +888,51 @@ namespace mhd
         /*distributed_solution=solution;
         mhdeq->checkOverflow(distributed_solution,solution);
         old_solution=distributed_solution;
-        (mhdeq->*(mhdeq->setEta))(distributed_solution,eta,eta_dist);*/
+        */
         pcout << "   refinement, ndofs: " << dof_handler.n_dofs() << std::endl;
+        old_solution = solution;
+        if (checkpointSavePeriod > 0.0 && time >= next_checkpoint_time)
+        {
+          save_state(time, time_step, output_counter);
+          do
+            next_checkpoint_time += checkpointSavePeriod;
+          while (time >= next_checkpoint_time);
+        }
         continue;
       }
 
       old_solution = solution;
+      if (checkpointSavePeriod > 0.0 && time >= next_checkpoint_time)
+      {
+        save_state(time, time_step, output_counter);
+        do
+          next_checkpoint_time += checkpointSavePeriod;
+        while (time >= next_checkpoint_time);
+      }
     }
   }
 
   template <int dim>
   void MHDProblem<dim>::thetaMethod(unsigned int &iter, unsigned int &sitr)
   {
+    mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
     for (;;)
     { // linearization
-      assemble_system(iter > 0, true);
+      assemble_system(iter == 0);
       sitr += solve();
       corrections();
       system_rhs = lin_solution;
       system_rhs -= distributed_solution;
       double err = system_rhs.linfty_norm(); // norm_sqr();
-      if (err < linPrec) break; // linfty_norm  || (sitr - lastSitr) < 3
+
+      lastLinearizationUpdate = err;
       iter++;
+      if (err < linPrec)
+      {
+        break; // linfty_norm  || (sitr - lastSitr) < 3
+      }
       if (iter >= linmaxIt)
         break;
       solution.swap(lin_solution);
@@ -1044,6 +942,7 @@ namespace mhd
   template <int dim>
   void MHDProblem<dim>::DIRKmethod(unsigned int &iter, unsigned int &sitr)
   {
+    mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
     for (int i = 0; i < mhdeq->DIRK.maxStage; i++)
@@ -1054,15 +953,16 @@ namespace mhd
       for (;;)
       { // linearization
         // pcout<<"lin. step: "<<iter<<"\n";
-        assemble_system(!first_iteration_in_stage, true);
+        assemble_system(first_iteration_in_stage);
         first_iteration_in_stage = false;
         sitr += solve();
         corrections();
         system_rhs = lin_solution;
         system_rhs -= distributed_solution;
         double err = system_rhs.linfty_norm(); // norm_sqr();
-        if (err < linPrec) break; // linfty_norm  || (sitr - lastSitr) < 3
+        lastLinearizationUpdate = err;
         iter++;
+        if (err < linPrec) break; // linfty_norm  || (sitr - lastSitr) < 3
         if (iter >= linmaxIt)
           break;
         solution.swap(lin_solution);
@@ -1072,7 +972,7 @@ namespace mhd
     //     output_results(1);
     //     pcout<<iter<<" lin it, DIRK end stage: "<<mhdeq->DIRK.maxStage<<"\n";
     mhdeq->setDIRKStage(mhdeq->DIRK.maxStage);
-    assemble_system();
+    assemble_system(true);
     sitr += solve();
     corrections();
     //     output_results(2);
@@ -1086,11 +986,11 @@ namespace mhd
     mhdeq->setDt(0.0);
     if (intMethod != 0)
       mhdeq->setDIRKStage(0);
-    assemble_system();
+    mhdeq->resetDtEstimate();
+    assemble_system(true);
     solve();
     // mhdeq->checkOverflow(distributed_solution,old_solution);
     solution = distributed_solution;
-    //(mhdeq->*(mhdeq->setEta))(distributed_solution,eta,eta_dist);
     // mhdeq->checkDt(solution);
     mhdeq->setNewDt();
   }

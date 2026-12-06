@@ -5,6 +5,7 @@
 #include <deal.II/numerics/vector_tools.h>
 #include <deal.II/numerics/matrix_tools.h>
 #include <deal.II/lac/generic_linear_algebra.h>
+#include "resistivity.h"
 
 namespace LA
 {
@@ -62,7 +63,8 @@ namespace mhd
     void dumpenOsc(const bool isMax, const bool isSteep);
     void set_state_vector_for_qp(std::vector<Vector<double> >**,
                         std::vector<std::vector<Tensor<1,dim> > >**,
-                        const unsigned int);
+                        const unsigned int,
+                        const bool estimate_dt);
     void setFEvals(const FEValues<dim>&, const unsigned int);
     void setFEvals(const FEFaceValues<dim>&, const unsigned int);
     
@@ -84,7 +86,6 @@ namespace mhd
     void setNewDt();
     double* getWeights();
     double getDt();
-    double getGamma() const;
     double getVma();
     double getEtaDt();
     void setMinh(double minh);
@@ -92,58 +93,15 @@ namespace mhd
     double getVmax();
     double getEta();
     double getEtaMax();
-    double getEta(const Vector<double>& V) {return  (this->*setEta)(V);};
+    double getEta(const Vector<double>& V)
+    {
+      return std::visit(
+          [this, &V](const auto &model) { return model(V, ETAmax); },
+          eta_model);
+    }
     void useNRLinearization(bool);
-//     void setEtaConst(LA::MPI::Vector &, LA::MPI::Vector &, LA::MPI::Vector &);
-//     void setEtaVD(LA::MPI::Vector &, LA::MPI::Vector &, LA::MPI::Vector &);
-//     void setEtaJ(LA::MPI::Vector &, LA::MPI::Vector &, LA::MPI::Vector &);
-    void setTimeRef(double*); // reference on the simulation time
-    void setBoxRef(Point<dim>*,Point<dim>*);  // reference on the simulation box geometry
-    double setEtaConst(const Vector<double>&);
-    double setEtaVD(const Vector<double>&);
-    double setEtaJ(const Vector<double>&);
     bool isDiagonal();  // for DIRK - last step uses diagonal matrix
     
-//     typedef void (MHDequations::*p2setEta)(LA::MPI::Vector &, LA::MPI::Vector &, LA::MPI::Vector &);
-    
-    typedef void (MHDequations::*p2BC)(std::vector<Vector<double> >*[],
-                        std::vector<std::vector<Tensor<1,dim> > >*[],
-                        std::vector<Vector<double> >&, // initial values
-                        const Tensor<1,dim>&,  // normal
-                        const Point<dim>&,     // point
-                        const unsigned int); // qp
-    p2BC        BCp[5];
-    void constantBC(std::vector<Vector<double> >*[],
-                    std::vector<std::vector<Tensor<1,dim> > >*[],
-                    std::vector<Vector<double> >&, // initial values
-                    const Tensor<1,dim>&,  // normal
-                    const Point<dim>&,     // point
-                    const unsigned int); // qp
-    void freeBC(std::vector<Vector<double> >*[],
-                std::vector<std::vector<Tensor<1,dim> > >*[],
-                std::vector<Vector<double> >&, // initial values
-                const Tensor<1,dim>&,  // normal
-                    const Point<dim>&,     // point
-                const unsigned int); // qp
-    void noFlowBC(std::vector<Vector<double> >*[],
-                  std::vector<std::vector<Tensor<1,dim> > >*[],
-                  std::vector<Vector<double> >&, // initial values
-                  const Tensor<1,dim>&,  // normal
-                    const Point<dim>&,     // point
-                  const unsigned int); // qp
-    void mirrorBC(std::vector<Vector<double> >*[],
-                  std::vector<std::vector<Tensor<1,dim> > >*[],
-                  std::vector<Vector<double> >&, // initial values
-                  const Tensor<1,dim>&,  // normal
-                    const Point<dim>&,     // point
-                  const unsigned int); // qp
-    void vortexBC(std::vector<Vector<double> >*[],
-                  std::vector<std::vector<Tensor<1,dim> > >*[],
-                  std::vector<Vector<double> >&, // initial values
-                  const Tensor<1,dim>&,  // normal
-                    const Point<dim>&,     // point
-                  const unsigned int); // qp
-  
     void reinitFEval(const unsigned int);
     
     // RHS of MHD equations
@@ -175,14 +133,9 @@ namespace mhd
     double        theta=0.6;
     double        GAMMA=5.0/3.0;
     double        gravity[3];
-    int           ETAmet;              // which method is used to set resistivity
     double        ETA,ETAg[3],ETAmax;
-    double        ETApar1,ETApar2;
+    ResistivityModel eta_model{ConstantResistivity{}};
     double        CFL=0.2;
-    double        *time;               // reference on simulation time
-    const Point<dim> *boxP1;
-    const Point<dim> *boxP2;
-    
     double        vmax;
     double        hmin;
     unsigned int  feval_size=Nv;
@@ -196,8 +149,6 @@ namespace mhd
     typedef void (MHDequations::*p2clcRhs)(Vector<double>&);
     p2clcRhs clcRhs;
     
-    typedef double (MHDequations::*p2setEta)(const Vector<double>&);
-    p2setEta setEta;
   };
   
   //template class MHDequations<1>;  // create code for 1D to be able link it....

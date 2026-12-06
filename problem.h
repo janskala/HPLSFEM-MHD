@@ -14,6 +14,9 @@
 #include <deal.II/distributed/grid_refinement.h>
 #include <deal.II/distributed/solution_transfer.h>
 
+#include <memory>
+#include <array>
+
 namespace LA
 {
 #if defined(DEAL_II_WITH_PETSC) && !defined(DEAL_II_PETSC_WITH_COMPLEX) && \
@@ -68,6 +71,7 @@ namespace LA
 #include <deal.II/fe/fe_raviart_thomas.h>  // Raviart-Thomas elements
 
 #include "equations.h"
+#include "boundary.h"
 #include "initcon.h"
 #include "params.h"
 
@@ -86,8 +90,11 @@ namespace mhd
   private:
     void setup_parameters(Params&);
     void setup_system();
-    void assemble_system(bool allow_local_freezing = false,
-                         bool count_cell_statistics = false);
+    void assemble_system(bool estimate_dt = false);
+    void save_state(const double time,
+                    const unsigned int time_step,
+                    const unsigned int output_counter);
+    bool load_state();
     
     
     unsigned int solve();
@@ -117,6 +124,7 @@ namespace mhd
     //ConstraintMatrix     constraints;
     
     std::vector<FullMatrix<double>>  operator_matrixes;
+    std::array<std::unique_ptr<BoundaryCondition<dim>>, 6> boundary_conditions;
     std::vector<Vector<double>>      qp_state_values[5];
     std::vector<std::vector<Tensor<1,dim>>> qp_state_gradients[5];
     std::vector<Vector<double> >*  DIRKv;
@@ -141,13 +149,10 @@ namespace mhd
     Vector<float>         shockIndicator;
     //BlockVector<float>   shockWeights;
     Vector<float>         shockWeights;
-    unsigned int          skipped_cell_assemblies = 0;
-    unsigned int          total_cell_assemblies = 0;
+    double                lastLinearizationUpdate = 0.0;
     
     void thetaMethod(unsigned int &, unsigned int &);
     void DIRKmethod(unsigned int &, unsigned int &);
-    typedef void (MHDProblem::*p2TimeStepInt)(unsigned int&, unsigned int&);
-    p2TimeStepInt timeStepInt;
     
     ConditionalOStream   pcout;
 #ifdef USE_TIMER
@@ -155,15 +160,20 @@ namespace mhd
 #endif   
     MHDequations<dim>*   mhdeq;
     InitialValues<dim>*  initial_values;
-    
-    int                  BCmap[6]; 
     Point<dim>           boxP1,boxP2;  // Box definition
     
     double totalTime;
+    double current_time = 0.0;
     double outputFreq;
     int    outputFmt;
     double CGMprec;
     double linPrec;
+    double checkpointSavePeriod;
+    std::string startStateFile;
+    double restoredTime = 0.0;
+    double restoredDt = 1e-6;
+    unsigned int restoredTimeStep = 0;
+    unsigned int restoredOutputCounter = 0;
     int CGMmaxIt;
     unsigned int linmaxIt;
     int linLevel;
@@ -178,6 +188,8 @@ namespace mhd
     unsigned int intMethod;
     unsigned int gausIntOrd;
     unsigned int initCond;
+    typedef void (MHDProblem::*p2TimeStepInt)(unsigned int&, unsigned int&);
+    p2TimeStepInt timeStepInt;
     
     //class Postprocessor;  // the derived quatities for output
   };

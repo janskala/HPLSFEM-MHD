@@ -2,6 +2,7 @@
 #define _PARAMS_
 
 #include <deal.II/base/parameter_handler.h>
+#include <array>
 #include <list>
 #include <iostream>
 
@@ -19,7 +20,7 @@ namespace mhd
     ParameterHandler   prm;
     void setGravity(double*);
     void setWeights(double*);
-    void setBC(int*);
+    std::array<unsigned int, 6> getBoundaryTypes();
     int getDim();
     int getMinElementDegree();
     int getMaxElementDegree();

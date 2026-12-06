@@ -58,6 +58,8 @@ subsection Numerics
   # From this refinement level Newton-Rapson linearization is used.
   # Otherwise, a simple linearization method is used.
   set Simple level             = 0
+  set Checkpoint save period      = 10.0
+  set Start state                 =
 
   # Coeficient from theta scheme - sets implicit/explicit formulation.
   set theta                    = 0.6

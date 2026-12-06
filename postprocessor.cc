@@ -78,7 +78,6 @@ namespace mhd
       comp_quan[q][8]=uh[q][8];     // J
       comp_quan[q][9]=uh[q][9];
       comp_quan[q][10]=uh[q][10];
-      //comp_quan[q][11]=(this->*setEta)(uh[q]);
     }
   }
 

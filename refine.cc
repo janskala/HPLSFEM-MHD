@@ -167,7 +167,7 @@ namespace mhd
         const double Srho = (max_rho - min_rho) * hK;
         const double Spi  = std::sqrt(max_pi-min_pi) * hK;
         const double SB   = std::sqrt(max_B-min_B) * hK;
-        const double SJ   = std::sqrt(max_J-min_J) * hK;
+        const double SJ   = std::sqrt(max_J-0*min_J) * hK;
 
         const double Smax = std::max({Srho, Spi, SB, SJ});
         shockIndicator[cellNo] = std::log(1.0 + Smax);

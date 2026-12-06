@@ -92,6 +92,12 @@ namespace mhd
                          Patterns::Integer(0,100),
                          "From this refinement level Newton-Rapson linearization is used."
                          "Otherwise, a simple linearization method is used.");
+      prm.declare_entry("Checkpoint save period", "10.0",
+                         Patterns::Double(0.0),
+                         "Simulation time period between native state checkpoints. Zero disables automatic saving.");
+      prm.declare_entry("Start state", "",
+                         Patterns::Anything(),
+                         "Checkpoint basename to load. Empty starts from time zero.");
       prm.declare_entry("Gauss int ord", "1",
                          Patterns::Integer(0,100),
                          "Gaussian quadrature formula use (aprox deg) + (Gauss int ord)"
@@ -225,11 +231,27 @@ namespace mhd
         w[8]=prm.get_double("J");
         w[9]=prm.get_double("J");
         w[10]=prm.get_double("J");
-        w[12]=prm.get_double("div B");
+        w[11]=prm.get_double("div B");
       }
       prm.leave_subsection();
     }
     prm.leave_subsection();
+  }
+
+  std::array<unsigned int, 6> Params::getBoundaryTypes()
+  {
+    std::array<unsigned int, 6> types;
+    prm.enter_subsection("Simulation");
+    prm.enter_subsection("BC");
+    types[0] = prm.get_integer("x_min");
+    types[1] = prm.get_integer("x_max");
+    types[2] = prm.get_integer("y_min");
+    types[3] = prm.get_integer("y_max");
+    types[4] = prm.get_integer("z_min");
+    types[5] = prm.get_integer("z_max");
+    prm.leave_subsection();
+    prm.leave_subsection();
+    return types;
   }
 
   void Params::setGravity(double *g)
@@ -246,25 +268,6 @@ namespace mhd
     }
     prm.leave_subsection();
   }
-  
-    void Params::setBC(int *bc)
-  {
-    prm.enter_subsection("Simulation");
-    {
-      prm.enter_subsection("BC");
-      {
-        bc[0]=prm.get_integer("x_min");
-        bc[1]=prm.get_integer("x_max");
-        bc[2]=prm.get_integer("y_min");
-        bc[3]=prm.get_integer("y_max");
-        bc[4]=prm.get_integer("z_min");
-        bc[5]=prm.get_integer("z_max");
-      }
-      prm.leave_subsection();
-    }
-    prm.leave_subsection();
-  }
-  
   
   Params::Params(const int argc, char *const *argv)
   {
