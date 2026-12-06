@@ -80,9 +80,11 @@ namespace mhd
 //    bool checkOverflow(LA::MPI::Vector&, LA::MPI::Vector&);
 //    void checkDt(LA::MPI::Vector&);
     void checkDt();
+    void resetDtEstimate();
     void setNewDt();
     double* getWeights();
     double getDt();
+    double getGamma() const;
     double getVma();
     double getEtaDt();
     void setMinh(double minh);
@@ -183,6 +185,7 @@ namespace mhd
     
     double        vmax;
     double        hmin;
+    unsigned int  feval_size=Nv;
     
     bool          NRLin;               // Newton-Raphson linearization will be used
     bool          NRLinBck;            // Used in DIRK for backup NRLin in last part of DIRK

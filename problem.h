@@ -86,7 +86,8 @@ namespace mhd
   private:
     void setup_parameters(Params&);
     void setup_system();
-    void assemble_system();
+    void assemble_system(bool allow_local_freezing = false,
+                         bool count_cell_statistics = false);
     
     
     unsigned int solve();
@@ -116,6 +117,8 @@ namespace mhd
     //ConstraintMatrix     constraints;
     
     std::vector<FullMatrix<double>>  operator_matrixes;
+    std::vector<Vector<double>>      qp_state_values[5];
+    std::vector<std::vector<Tensor<1,dim>>> qp_state_gradients[5];
     std::vector<Vector<double> >*  DIRKv;
     std::vector<std::vector<Tensor<1,dim> > >*  DIRKg;
     
@@ -138,6 +141,8 @@ namespace mhd
     Vector<float>         shockIndicator;
     //BlockVector<float>   shockWeights;
     Vector<float>         shockWeights;
+    unsigned int          skipped_cell_assemblies = 0;
+    unsigned int          total_cell_assemblies = 0;
     
     void thetaMethod(unsigned int &, unsigned int &);
     void DIRKmethod(unsigned int &, unsigned int &);

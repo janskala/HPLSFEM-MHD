@@ -1,6 +1,7 @@
 #include <iostream>
 #include <cstdio>
 #include <algorithm>
+#include <cmath>
 
 #include "problem.h"
 
@@ -288,11 +289,13 @@ namespace mhd
   }
 
   template <int dim>
-  void MHDProblem<dim>::assemble_system()
+  void MHDProblem<dim>::assemble_system(const bool allow_local_freezing,
+                                        const bool count_cell_statistics)
   {
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "assembly");
 #endif
+    mhdeq->resetDtEstimate();
     double *weights = mhdeq->getWeights();
     QGauss<dim> quadrature_formula(FEO + gausIntOrd);
     QGauss<dim - 1> face_quadrature_formula(FEO + gausIntOrd);
@@ -307,7 +310,7 @@ namespace mhd
                                 update_quadrature_points | update_JxW_values);
 
     FEFaceValues<dim> fe_face_values(fe, face_quadrature_formula,
-                                     update_values | update_gradients | update_quadrature_points |
+                                     update_values | update_gradients |
                                          update_normal_vectors | update_JxW_values);
 
     const unsigned int dofs_per_cell = fe.dofs_per_cell;
@@ -319,26 +322,39 @@ namespace mhd
     Vector<double> cell_rhs(dofs_per_cell);
 
     mhdeq->reinitFEval(dofs_per_cell);
-    operator_matrixes.resize(dofs_per_cell);
-    for (unsigned int i = 0; i < dofs_per_cell; i++)
-      operator_matrixes[i].reinit(Ne, Nv);
+    if (operator_matrixes.size() != dofs_per_cell)
+    {
+      operator_matrixes.resize(dofs_per_cell);
+      for (FullMatrix<double> &matrix : operator_matrixes)
+        matrix.reinit(Ne, Nv);
+    }
 
-    std::vector<Vector<double>> old_sv(n_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> lin_sv(n_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> dirk1v(n_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> dirk2v(n_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> dirk3v(n_q_points, Vector<double>(Nv));
+    for (unsigned int stage = 0; stage < 5; ++stage)
+    {
+      auto &values = qp_state_values[stage];
+      values.resize(n_q_points);
+      for (Vector<double> &value : values)
+        if (value.size() != Nv)
+          value.reinit(Nv);
 
-    std::vector<std::vector<Tensor<1, dim>>> old_sg(n_q_points,
-                                                    std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> lin_sg(n_q_points,
-                                                    std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> dirk1g(n_q_points,
-                                                    std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> dirk2g(n_q_points,
-                                                    std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> dirk3g(n_q_points,
-                                                    std::vector<Tensor<1, dim>>(Nv));
+      auto &gradients = qp_state_gradients[stage];
+      gradients.resize(n_q_points);
+      for (std::vector<Tensor<1, dim>> &gradient : gradients)
+        if (gradient.size() != Nv)
+          gradient.resize(Nv);
+    }
+
+    std::vector<Vector<double>> &old_sv = qp_state_values[0];
+    std::vector<Vector<double>> &lin_sv = qp_state_values[1];
+    std::vector<Vector<double>> &dirk1v = qp_state_values[2];
+    std::vector<Vector<double>> &dirk2v = qp_state_values[3];
+    std::vector<Vector<double>> &dirk3v = qp_state_values[4];
+
+    std::vector<std::vector<Tensor<1, dim>>> &old_sg = qp_state_gradients[0];
+    std::vector<std::vector<Tensor<1, dim>>> &lin_sg = qp_state_gradients[1];
+    std::vector<std::vector<Tensor<1, dim>>> &dirk1g = qp_state_gradients[2];
+    std::vector<std::vector<Tensor<1, dim>>> &dirk2g = qp_state_gradients[3];
+    std::vector<std::vector<Tensor<1, dim>>> &dirk3g = qp_state_gradients[4];
     std::vector<Vector<double>> *pVecVec[5];
     std::vector<std::vector<Tensor<1, dim>>> *pVecTen[5];
 
@@ -354,49 +370,15 @@ namespace mhd
     pVecTen[3] = &dirk2g;
     pVecTen[4] = &dirk3g;
 
-    std::vector<Vector<double>> old_svf(n_f_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> lin_svf(n_f_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> dirk1vf(n_f_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> dirk2vf(n_f_q_points, Vector<double>(Nv));
-    std::vector<Vector<double>> dirk3vf(n_f_q_points, Vector<double>(Nv));
-
-    std::vector<std::vector<Tensor<1, dim>>> old_sgf(n_f_q_points,
-                                                     std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> lin_sgf(n_f_q_points,
-                                                     std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> dirk1gf(n_f_q_points,
-                                                     std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> dirk2gf(n_f_q_points,
-                                                     std::vector<Tensor<1, dim>>(Nv));
-    std::vector<std::vector<Tensor<1, dim>>> dirk3gf(n_f_q_points,
-                                                     std::vector<Tensor<1, dim>>(Nv));
-    std::vector<Vector<double>> *pVecVecf[5];
-    std::vector<std::vector<Tensor<1, dim>>> *pVecTenf[5];
-    pVecVecf[0] = &old_svf;
-    pVecVecf[1] = &lin_svf;
-    pVecVecf[2] = &dirk1vf;
-    pVecVecf[3] = &dirk2vf;
-    pVecVecf[4] = &dirk3vf;
-
-    pVecTenf[0] = &old_sgf;
-    pVecTenf[1] = &lin_sgf;
-    pVecTenf[2] = &dirk1gf;
-    pVecTenf[3] = &dirk2gf;
-    pVecTenf[4] = &dirk3gf;
-
-    //     std::vector<Vector<double> >  cell_residue(n_q_points, Vector<double>(Nv));
-
-    //     std::vector<double>  eta_v(n_q_points);
-    //     std::vector<Tensor<1,dim> >  eta_g(n_q_points);
-    //     std::vector<double>  eta_vf(n_f_q_points);
-    //     std::vector<Tensor<1,dim> >  eta_gf(n_f_q_points);
-
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
 
-    // typename MHDequations<dim>::RightHandSide      right_hand_side;
     std::vector<Vector<double>> rhs_values(n_q_points, Vector<double>(Ne));
-    std::vector<Vector<double>> init_values(n_q_points, Vector<double>(Nv));
-    // std::vector<Vector<double> > feval(n_q_points, Vector<double>(4));
+    std::vector<Vector<double>> face_state_values(n_f_q_points,
+                                                   Vector<double>(Nv));
+    std::vector<double> dn(dofs_per_cell);
+    std::vector<unsigned int> comp(dofs_per_cell);
+    for (unsigned int i = 0; i < dofs_per_cell; ++i)
+      comp[i] = fe.system_to_component_index(i).first;
 
     system_matrix = 0.0;
     system_rhs = 0.0;
@@ -409,12 +391,66 @@ namespace mhd
     for (; cell != endc; ++cell, ++cellNo)
       if (cell->is_locally_owned())
       {
+        if (count_cell_statistics)
+          ++total_cell_assemblies;
 
         cell_matrix = 0;
         cell_rhs = 0;
 
         fe_values.reinit(cell);
         //         fes_values.reinit(cells);
+
+        cell->get_dof_indices(local_dof_indices);
+
+        double w_e = std::pow(
+            2.0, 0.02 * (static_cast<double>(cell->level()) - 6));
+        w_e = std::clamp(w_e, 0.9, 1.1);
+
+        bool freeze_linearization = false;
+        if (allow_local_freezing)
+        {
+          double max_update = 0.0;
+          for (const types::global_dof_index dof : local_dof_indices)
+            max_update =
+                std::max(max_update,
+                         std::abs(lin_solution[dof] - solution[dof]));
+          freeze_linearization = max_update < 0.1 * linPrec;
+        }
+
+        if (freeze_linearization)
+        {
+          if (count_cell_statistics)
+            ++skipped_cell_assemblies;
+
+          fe_values.get_function_values(lin_solution, lin_sv);
+
+          for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
+          {
+            const double weighted_JxW = fe_values.JxW(q_point) * w_e;
+            for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            {
+              const unsigned int ci = comp[i];
+              const double phi_i = fe_values.shape_value(i, q_point);
+              const double weighted_component_JxW =
+                  weights[ci] * weighted_JxW;
+              cell_rhs(i) += lin_sv[q_point][ci] * phi_i *
+                             weighted_component_JxW;
+
+              for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                if (comp[j] == ci)
+                  cell_matrix(i, j) +=
+                      phi_i * fe_values.shape_value(j, q_point) *
+                      weighted_component_JxW;
+            }
+          }
+
+          constraints.distribute_local_to_global(cell_matrix,
+                                                 cell_rhs,
+                                                 local_dof_indices,
+                                                 system_matrix,
+                                                 system_rhs);
+          continue;
+        }
 
         fe_values.get_function_values(old_solution, old_sv);
         fe_values.get_function_gradients(old_solution, old_sg);
@@ -460,56 +496,37 @@ namespace mhd
 
         // Then assemble the entries of the local stiffness matrix and right
         // hand side vector.
-        double w_e = .0;
-
         // final weight: favor stronger weighting for smaller elements, but clamp
-        const double alpha = 0.02;
-        w_e = std::pow(2.0, alpha * (static_cast<double>(cell->level()) - 6));
-        w_e = std::clamp(w_e, 0.9, 1.1);
-
         for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
         {
           mhdeq->set_state_vector_for_qp(pVecVec, pVecTen, q_point);
-          mhdeq->dumpenOsc(unsigned(cell->level()) == meshMaxLev, shockIndicator(cellNo) > meshRefGrad);
+          //mhdeq->dumpenOsc(unsigned(cell->level()) == meshMaxLev, shockIndicator(cellNo) > meshRefGrad);
           mhdeq->setFEvals(fe_values, q_point);
           mhdeq->calucate_matrix_rhs(operator_matrixes, cell_rhs_lin);
 
-          for (unsigned int i = 0; i < fe.dofs_per_cell; i++)
+          const double weighted_JxW = fe_values.JxW(q_point) * w_e;
+          // Each FE_Q DoF has one active variable column.
+          for (unsigned int i = 0; i < dofs_per_cell; i++)
           {
-            for (unsigned int j = 0; j < fe.dofs_per_cell; j++)
+            const unsigned int ci = comp[i];
+            for (unsigned int j = 0; j < dofs_per_cell; j++)
             {
-              // if (mhdeq->isDiagonal() && i!=j) continue;
-              for (unsigned int k = 0; k < Nv; k++)
-              {
-                for (unsigned int l = 0; l < Nv; l++)
-                {
-                  for (unsigned int m = 0; m < Ne; m++)
-                  {
-                    cell_matrix(i, j) +=
-                        operator_matrixes[i](m, k) *
-                        operator_matrixes[j](m, l) *
-                        weights[m] * fe_values.JxW(q_point) * w_e;
-                  }
-                }
-              }
+              const unsigned int cj = comp[j];
+              for (unsigned int m = 0; m < Ne; m++)
+                cell_matrix(i, j) +=
+                    operator_matrixes[i](m, ci) *
+                    operator_matrixes[j](m, cj) *
+                    weights[m] * weighted_JxW;
             }
             // Assembling the right hand side
-            for (unsigned int k = 0; k < Nv; k++)
-            {
-              for (unsigned int l = 0; l < Ne; l++)
-                cell_rhs(i) += operator_matrixes[i](l, k) *
-                               (rhs_values[q_point](l) + cell_rhs_lin(l)) *
-                               weights[l] * fe_values.JxW(q_point) * w_e;
-            }
+            for (unsigned int l = 0; l < Ne; l++)
+              cell_rhs(i) += operator_matrixes[i](l, ci) *
+                             (rhs_values[q_point](l) + cell_rhs_lin(l)) *
+                             weights[l] * weighted_JxW;
 
           } // end of i-loop
         } // end of q-points
         // Boundary conditions
-        std::vector<double> dn(dofs_per_cell);
-        std::vector<unsigned int> comp(dofs_per_cell);
-        for (unsigned int i = 0; i < dofs_per_cell; ++i)
-          comp[i] = fe.system_to_component_index(i).first;
-
         for (unsigned int face_number = 0; face_number < GeometryInfo<dim>::faces_per_cell; ++face_number)
         {
           if (!cell->face(face_number)->at_boundary())
@@ -530,14 +547,34 @@ namespace mhd
 
           const double beta_rho = 0.01 * beta_base;
           const double beta_pi  = 0.02 * beta_base;
-          const double beta_Bn  = 0.01 * beta_base;
-          const double beta_U   = 0.01 * beta_base;
-          const double beta_J   = 0.02 * beta_base;
+          const double beta_Bn  = 0.00 * beta_base;
+          const double beta_p   = 0.00 * beta_base;
+          const double beta_J   = 0.00 * beta_base;
+          const double beta_divB = .01 * beta_base;
+
+          fe_face_values.get_function_values(lin_solution, face_state_values);
 
           for (unsigned int q = 0; q < n_f_q_points; ++q)
           {
             const Tensor<1,dim> n = fe_face_values.normal_vector(q);
             const double JxW = fe_face_values.JxW(q);
+            const Vector<double> &state = face_state_values[q];
+            const double rho = std::max(state[0], 0.1);
+            const double gamma_minus_one = mhdeq->getGamma() - 1.0;
+
+            std::array<double, Nv> pressure_derivatives{};
+            pressure_derivatives[0] =
+                gamma_minus_one *
+                (state[1] * state[1] + state[2] * state[2] +
+                 state[3] * state[3]) /
+                (2.0 * rho * rho);
+            for (unsigned int k = 1; k <= 3; ++k)
+              pressure_derivatives[k] =
+                  -gamma_minus_one * state[k] / rho;
+            for (unsigned int k = 4; k <= 6; ++k)
+              pressure_derivatives[k] =
+                  -gamma_minus_one * state[k];
+            pressure_derivatives[7] = gamma_minus_one;
 
             // ------------------------------------------------------------
             // Normal derivatives of all local basis functions.
@@ -549,8 +586,11 @@ namespace mhd
             // ------------------------------------------------------------
             // Boundary stabilization.
             //
-            // rho, pi, U, J:
+            // rho, pi, J:
             //      weak free-Neumann stabilization
+            //
+            // pressure:
+            //      stabilize dp/dn using the linearized pressure gradient
             //
             // B:
             //      stabilize ONLY d(B.n)/dn
@@ -569,8 +609,6 @@ namespace mhd
                 beta_i = beta_rho;
               else if (ci >= 1 && ci <= 3)
                 beta_i = beta_pi;
-              else if (ci == 7)
-                beta_i = beta_U;
               else if (ci >= 8 && ci <= 10)
                 beta_i = beta_J;
 
@@ -638,73 +676,70 @@ namespace mhd
                 }
               }
             }
+
+            for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            {
+              const double g_i = pressure_derivatives[comp[i]] * dn[i];
+              if (g_i == 0.0)
+                continue;
+
+              for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              {
+                const double g_j = pressure_derivatives[comp[j]] * dn[j];
+                if (g_j == 0.0)
+                  continue;
+
+                cell_matrix(i, j) += beta_p * g_i * g_j * JxW;
+              }
+            }
+
+            // ------------------------------------------------------------
+            // Boundary divergence stabilization:
+            //
+            //     R_divB = div(B)
+            //
+            //     div(B) = dBx/dx + dBy/dy [+ dBz/dz]
+            //
+            // Penalize beta_divB * (div B)^2 on boundary faces.
+            // ------------------------------------------------------------
+            for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            {
+              const unsigned int ci = comp[i];
+              double divB_i = 0.0;
+              if (ci >= 4 && ci <= 6)
+              {
+                const unsigned int a = ci - 4;
+                if (a < dim)
+                  divB_i = fe_face_values.shape_grad(i, q)[a];
+              }
+
+              if (divB_i == 0.0)
+                continue;
+
+              for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              {
+                const unsigned int cj = comp[j];
+                double divB_j = 0.0;
+                if (cj >= 4 && cj <= 6)
+                {
+                  const unsigned int a = cj - 4;
+                  if (a < dim)
+                    divB_j = fe_face_values.shape_grad(j, q)[a];
+                }
+                if (divB_j == 0.0)
+                  continue;
+
+                cell_matrix(i, j) +=
+                    beta_divB *
+                    divB_i * divB_j *
+                    JxW;
+              }
+            }
           }
         }
 
-        /*
-           for (unsigned int face_number=0; face_number<GeometryInfo<dim>::faces_per_cell; ++face_number)
-           if (cell->face(face_number)->at_boundary() && !mhdeq->isDiagonal()){
-           fe_face_values.reinit(cell, face_number);
-        //                 fes_face_values.reinit(cells, face_number);
-
-        fe_face_values.get_function_values(old_solution, old_svf);
-        fe_face_values.get_function_gradients(old_solution, old_sgf);
-        fe_face_values.get_function_values(lin_solution, lin_svf);
-        fe_face_values.get_function_gradients(lin_solution, lin_sgf);
-        for(int i=0; i<=mhdeq->DIRK.stage; i++){
-        fe_face_values.get_function_values(DIRK[i], *(pVecVecf[2+i]));
-        fe_face_values.get_function_gradients(DIRK[i], *(pVecTenf[2+i]));
-        }
-
-                mhdeq->rhs.vector_value_list(fe_face_values.get_quadrature_points(),
-                                            rhs_values);
-                initial_values->vector_value_list(fe_face_values.get_quadrature_points(),
-                                            init_values);
-
-                for(unsigned int q_point=0; q_point<n_f_q_points; ++q_point){
-                  mhdeq->setFEvals(fe_face_values,q_point); // call it before BC
-
-                  // get pointer to function which setup BC for given type defined in params
-                  int bi = cell->face(face_number)->boundary_id();
-                  const Tensor<1,dim> &nrm=fe_face_values.normal_vector(q_point);
-                  const Point<dim> &pt=fe_face_values.quadrature_point(q_point);
-                  // call BC function and setup state vectors
-                  (mhdeq->*(mhdeq->BCp[BCmap[bi] ])) (
-                              pVecVecf,pVecTenf, init_values,
-                              nrm, pt, q_point);
-
-                  mhdeq->setFEvals(fe_face_values,q_point);
-                  mhdeq->calucate_matrix_rhs(operator_matrixes,cell_rhs_lin);
-
-                  for(unsigned int i=0; i<fe.dofs_per_cell; i++){ // unfortunately we have to go all over the dofs_per_cell
-                    for(unsigned int j=0; j<fe.dofs_per_cell; j++){ //   dofs_per_face does not cointain proper basis fce
-                      for(unsigned int k=0; k<Nv; k++){
-                        for(unsigned int l=0; l<Nv; l++){
-                            for(unsigned int m=0; m<Ne; m++){
-                              cell_matrix(i,j) +=
-                                  operator_matrixes[i](m,k)*
-                                  operator_matrixes[j](m,l)*
-                                  weights[m]*fe_face_values.JxW(q_point)*w_e; // /cell->diameter()
-                          }
-                        }
-                      }
-                    }
-                    // Assembling the right hand side
-                    for(unsigned int k=0; k<Nv; k++){
-                      for(unsigned int l=0; l<Ne; l++)
-                        cell_rhs(i) += operator_matrixes[i](l,k)*
-                              (rhs_values[q_point](l)+cell_rhs_lin(l))*
-                              weights[l]*fe_face_values.JxW(q_point)*w_e; // /cell->diameter()
-                      }
-
-                  }  // end of i
-                }  // end of q_point
-            } // end of boundary
-            */
-        //}  // no linearization condition
-
         // The transfer from local degrees of freedom into the global matrix
-        cell->get_dof_indices(local_dof_indices); // TODO: Matrix is symetric, optimalization is possible!
+        // TODO: Matrix is symetric, optimalization is possible!
         constraints.distribute_local_to_global(cell_matrix,
                                                cell_rhs,
                                                local_dof_indices,
@@ -930,11 +965,31 @@ namespace mhd
 //                  " vmax="<<mhdeq->getVmax()<<" "<<overflow<<std::endl;
       }
       */
+      skipped_cell_assemblies = 0;
+      total_cell_assemblies = 0;
       (this->*timeStepInt)(iter, sitr);
+
+      const unsigned int global_skipped_cell_assemblies =
+          Utilities::MPI::sum(skipped_cell_assemblies, mpi_communicator);
+      const unsigned int global_total_cell_assemblies =
+          Utilities::MPI::sum(total_cell_assemblies, mpi_communicator);
+      const double skipped_percentage =
+          global_total_cell_assemblies == 0
+              ? 0.0
+              : 100.0 * global_skipped_cell_assemblies /
+                    global_total_cell_assemblies;
+
       //(mhdeq->*(mhdeq->setEta))(distributed_solution,eta,eta_dist);
       // mhdeq->checkDt(solution);
       if (time_step % 1 == 0)
-        pcout << "l. it.: " << iter << " s. it.:" << sitr << " dt=" << mhdeq->getDt() << " vmax=" << mhdeq->getVmax() << " Etamax=" << mhdeq->getEtaMax() << std::endl;
+        pcout << "l. it.: " << iter+1 << " s. it.:" << sitr
+              << " dt=" << mhdeq->getDt()
+              << " vmax=" << mhdeq->getVmax()
+              << " Etamax=" << mhdeq->getEtaMax()
+              << " skipped=" << skipped_percentage << "% ("
+              << global_skipped_cell_assemblies << "/"
+              << global_total_cell_assemblies << " cell assemblies)"
+              << std::endl;
 
       if (output_counter * outputFreq <= time)
       {
@@ -970,21 +1025,18 @@ namespace mhd
   {
     lin_solution = old_solution;
     iter = sitr = 0;
-    unsigned int lastSitr = 0;
     for (;;)
     { // linearization
-      assemble_system();
+      assemble_system(iter > 0, true);
       sitr += solve();
       corrections();
       system_rhs = lin_solution;
       system_rhs -= distributed_solution;
       double err = system_rhs.linfty_norm(); // norm_sqr();
-      if (err < linPrec || (sitr - lastSitr) < 3)
-        break; // linfty_norm
+      if (err < linPrec) break; // linfty_norm  || (sitr - lastSitr) < 3
       iter++;
       if (iter >= linmaxIt)
         break;
-      lastSitr = sitr;
       solution.swap(lin_solution);
     }
   }
@@ -994,26 +1046,25 @@ namespace mhd
   {
     lin_solution = old_solution;
     iter = sitr = 0;
-    unsigned int lastSitr = 0;
     for (int i = 0; i < mhdeq->DIRK.maxStage; i++)
     {
       // pcout<<"DIRK stage: "<<i<<"\n";
       mhdeq->setDIRKStage(i);
+      bool first_iteration_in_stage = true;
       for (;;)
       { // linearization
         // pcout<<"lin. step: "<<iter<<"\n";
-        assemble_system();
+        assemble_system(!first_iteration_in_stage, true);
+        first_iteration_in_stage = false;
         sitr += solve();
         corrections();
         system_rhs = lin_solution;
         system_rhs -= distributed_solution;
         double err = system_rhs.linfty_norm(); // norm_sqr();
-        if (err < linPrec || (sitr - lastSitr) < 3)
-          break; // linfty_norm
+        if (err < linPrec) break; // linfty_norm  || (sitr - lastSitr) < 3
         iter++;
         if (iter >= linmaxIt)
           break;
-        lastSitr = sitr;
         solution.swap(lin_solution);
       }
       DIRK[i] = solution;
@@ -1047,31 +1098,74 @@ namespace mhd
   template <int dim>
   void MHDProblem<dim>::corrections()
   {
-    double RHSvalue, Uk, Um, buf;
+#ifdef USE_TIMER
+    TimerOutput::Scope t(computing_timer, "corrections");
+#endif
+
     double *weights = mhdeq->getWeights();
-    QGaussLobatto<dim> quadrature(FEO + gausIntOrd); // QGaussLobatto<dim>  -- qps are in interpolation points
+    QGaussLobatto<dim> quadrature(FEO + gausIntOrd);
     FEValues<dim> fe_values(fe, quadrature,
-                            update_values | // update_gradients |
-                                update_quadrature_points | update_JxW_values);
+                            update_values | update_JxW_values);
     const unsigned int dofs_per_cell = fe_values.dofs_per_cell,
                        n_q_points = fe_values.n_quadrature_points;
-    std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
-    Vector<double> cell_rhs(dofs_per_cell);
-    FullMatrix<double> cell_matrix(dofs_per_cell, dofs_per_cell);
-    std::vector<Vector<double>> ov(n_q_points, Vector<double>(Nv));
     std::vector<Vector<double>> lv(n_q_points, Vector<double>(Nv));
 
-    system_matrix = 0.0;
-    system_rhs = 0.0;
+    const auto violates_floors = [](const Vector<double> &state) {
+      for (unsigned int k = 0; k < Nv; ++k)
+        if (!std::isfinite(state[k]))
+          return true;
+
+      if (state[0] < 0.1)
+        return true;
+      const double kinetic =
+          0.5 * (state[1] * state[1] + state[2] * state[2] +
+                 state[3] * state[3]) /
+          state[0];
+      const double magnetic =
+          0.5 * (state[4] * state[4] + state[5] * state[5] +
+                 state[6] * state[6]);
+      return state[7] - (kinetic + magnetic) < 1e-6;
+    };
+
+    bool local_needs_correction = false;
     typename DoFHandler<dim>::active_cell_iterator
         cell = dof_handler.begin_active(),
         endc = dof_handler.end();
+    for (; cell != endc && !local_needs_correction; ++cell)
+      if (cell->is_locally_owned())
+      {
+        fe_values.reinit(cell);
+        fe_values.get_function_values(solution, lv);
+
+        for (unsigned int p = 0; p < n_q_points; ++p)
+          if (violates_floors(lv[p]))
+          {
+            local_needs_correction = true;
+            break;
+          }
+      }
+
+    const unsigned int needs_correction =
+        Utilities::MPI::max(local_needs_correction ? 1U : 0U,
+                            mpi_communicator);
+    if (needs_correction == 0)
+      return;
+
+    std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
+    Vector<double> cell_rhs(dofs_per_cell);
+    FullMatrix<double> cell_matrix(dofs_per_cell, dofs_per_cell);
+    std::vector<double> shape_values(dofs_per_cell);
+    std::vector<unsigned int> comp(dofs_per_cell);
+    for (unsigned int i = 0; i < dofs_per_cell; ++i)
+      comp[i] = fe.system_to_component_index(i).first;
+
+    system_matrix = 0.0;
+    system_rhs = 0.0;
+    cell = dof_handler.begin_active();
     for (; cell != endc; ++cell)
       if (cell->is_locally_owned())
       {
         fe_values.reinit(cell);
-
-        fe_values.get_function_values(old_solution, ov);
         fe_values.get_function_values(solution, lv);
 
         cell_rhs = 0;
@@ -1079,61 +1173,42 @@ namespace mhd
 
         for (unsigned int p = 0; p < n_q_points; ++p)
         {
+          double corrected_values[Nv];
+          for (unsigned int k = 0; k < Nv; ++k)
+            corrected_values[k] = lv[p][k];
 
-          for (const unsigned int i : fe_values.dof_indices())
+          corrected_values[0] = std::max(corrected_values[0], 0.1);
+          const double kinetic =
+              0.5 * (corrected_values[1] * corrected_values[1] +
+                     corrected_values[2] * corrected_values[2] +
+                     corrected_values[3] * corrected_values[3]) /
+              lv[p][0];
+          const double magnetic =
+              0.5 * (corrected_values[4] * corrected_values[4] +
+                     corrected_values[5] * corrected_values[5] +
+                     corrected_values[6] * corrected_values[6]);
+          const double energy = kinetic + magnetic;
+          if (corrected_values[7] - energy < 1e-6)
+            corrected_values[7] = energy + 1e-6;
+
+          const double JxW = fe_values.JxW(p);
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
+            shape_values[i] = fe_values.shape_value(i, p);
+
+          for (unsigned int i = 0; i < dofs_per_cell; ++i)
           {
-            for (const unsigned int j : fe_values.dof_indices())
-            { // Assemble system for identity operator
-              for (unsigned int k = 0; k < Nv; k++)
-              {
-                cell_matrix(i, j) += fe_values.shape_value_component(i, p, k) *
-                                     fe_values.shape_value_component(j, p, k) *
-                                     weights[k] * fe_values.JxW(p);
-              }
-            }
-            for (unsigned int k = 0; k < Nv; k++)
-            { // Check values for underflow (density and pressue)
-              switch (k)
-              {
-              case 0: // density
-                RHSvalue = lv[p][k];
-                if (RHSvalue < 0.1)
-                  RHSvalue = 0.1;
-                break;
-              case 7: // pressure
-                RHSvalue = lv[p][k];
-                Uk = 0.5*(lv[p][1] * lv[p][1] + lv[p][2] * lv[p][2] + lv[p][3] * lv[p][3]) / (lv[p][0]);
-                Um = 0.5*(lv[p][4] * lv[p][4] + lv[p][5] * lv[p][5] + lv[p][6] * lv[p][6]);
-                buf = Um + Uk;
-                if ((RHSvalue - buf) < 1e-6)
-                  RHSvalue = buf + 1e-6;
-                break;
-                //                   case 1:
-                //                   case 2:
-                //                   case 3:
-                //                   case 4:
-                //                   case 5:
-                //                   case 6:
-                //                   case 8:
-                //                   case 9:
-                //                   case 10:
-              case 11:
-                if (lv[p][k] < 0.0)
-                  RHSvalue = 0.0;
-                else
-                  RHSvalue = lv[p][k];
-                break;
-              default:
-                RHSvalue = lv[p][k];
-                break;
-              }
-              cell_rhs(i) += RHSvalue *
-                             fe_values.shape_value_component(i, p, k) *
-                             weights[k] * fe_values.JxW(p);
-            }
+            const unsigned int ci = comp[i];
+            const double weighted_JxW = weights[ci] * JxW;
+            cell_rhs(i) += corrected_values[ci] * shape_values[i] *
+                           weighted_JxW;
 
-          } // end of i-loop
-        } // end of p-loop
+            for (unsigned int j = 0; j < dofs_per_cell; ++j)
+              if (comp[j] == ci)
+                cell_matrix(i, j) += shape_values[i] * shape_values[j] *
+                                     weighted_JxW;
+          }
+        }
+
         cell->get_dof_indices(local_dof_indices);
         constraints.distribute_local_to_global(cell_matrix,
                                                cell_rhs,

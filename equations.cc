@@ -185,6 +185,9 @@ namespace mhd
   template <int dim>
   void MHDequations<dim>::reinitFEval(const unsigned int n_dofs_per_cell)
   {
+    if (feval_size == n_dofs_per_cell)
+      return;
+
     for(unsigned int i=0;i<Nv;i++){
       delete [] fev[i];
       for(unsigned int d=0;d<dim;d++)
@@ -196,6 +199,7 @@ namespace mhd
       for(unsigned int d=0;d<dim;d++)
         feg[d][i] = new double[n_dofs_per_cell];
     }
+    feval_size = n_dofs_per_cell;
   }
   
   template <int dim>
@@ -208,6 +212,12 @@ namespace mhd
   double MHDequations<dim>::getDt()
   {
     return dt;
+  }
+
+  template <int dim>
+  double MHDequations<dim>::getGamma() const
+  {
+    return GAMMA;
   }
   
   template <int dim>
@@ -708,7 +718,6 @@ namespace mhd
   {
     double buf,vlc;
     
-    newdt=1e99;
     vlc=getVma();
     
     buf = CFL*hmin/vlc;
@@ -717,6 +726,12 @@ namespace mhd
     if (buf<newdt) newdt = buf;  // use minimum dt for resistivity
     if (vlc>vmax) vmax=vlc;
 
+  }
+
+  template <int dim>
+  void MHDequations<dim>::resetDtEstimate()
+  {
+    newdt=1e99;
   }
   
   template <int dim>

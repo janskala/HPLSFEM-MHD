@@ -88,7 +88,7 @@ namespace mhd
     setup_system();  // resize vectors
     
     solution_transfer.interpolate(distributed_solution);
-    project_magnetic_field_after_transfer(solution);
+    project_magnetic_field_after_transfer(distributed_solution);
     
     solution=distributed_solution;
     //old_solution=solution;
@@ -103,13 +103,11 @@ namespace mhd
 
       QGaussLobatto<dim> quadrature(FEO+1);
       FEValues<dim> fe_values(fe, quadrature,
-          update_values | update_gradients | update_quadrature_points /*| update_JxW_values*/);
+          update_values);
 
       const unsigned int n_q_points = fe_values.n_quadrature_points;
 
       std::vector<Vector<double>> values(n_q_points, Vector<double>(Nv));
-      std::vector<std::vector<Tensor<1,dim>>> gradients(n_q_points,
-          std::vector<Tensor<1,dim>>(Nv));
 
       typename DoFHandler<dim>::active_cell_iterator cell = dof_handler.begin_active(),
                endc = dof_handler.end();
@@ -123,7 +121,6 @@ namespace mhd
         fe_values.reinit(cell);
 
         fe_values.get_function_values(solution, values);
-        fe_values.get_function_gradients(solution, gradients);
 
         /*double norm_rho = 0.0;
         double norm_pi  = 0.0;
@@ -172,7 +169,7 @@ namespace mhd
         const double SB   = std::sqrt(max_B-min_B) * hK;
         const double SJ   = std::sqrt(max_J-min_J) * hK;
 
-        const double Smax = std::max({Srho, Spi, SB, 4*SJ});
+        const double Smax = std::max({Srho, Spi, SB, SJ});
         shockIndicator[cellNo] = std::log(1.0 + Smax);
       } // cell loop
     }
@@ -193,12 +190,19 @@ namespace mhd
           QGauss<dim>(fe.degree + 1).size();
   
       QGauss<dim> quadrature(fe.degree + 1);
-      UpdateFlags flags = update_values | update_gradients | update_JxW_values | update_normal_vectors;
+      UpdateFlags flags = update_values | update_gradients | update_JxW_values;
       FEValues<dim> fe_values(fe, quadrature, flags);
   
       // Build constraints
       IndexSet locally_relevant_dofs;
       DoFTools::extract_locally_relevant_dofs( dof_handler, locally_relevant_dofs);
+      LA::MPI::Vector Bstar_with_ghosts;
+      Bstar_with_ghosts.reinit(dof_handler.locally_owned_dofs(),
+                               locally_relevant_dofs,
+                               mpi_communicator);
+      Bstar_with_ghosts = Bstar;
+      Bstar_with_ghosts.update_ghost_values();
+
       constraints.clear();
       constraints.reinit( dof_handler.locally_owned_dofs(), locally_relevant_dofs);
       // Hanging-node constraints from AMR.
@@ -226,8 +230,18 @@ namespace mhd
       FullMatrix<double>                   cell_matrix(dofs_per_cell, dofs_per_cell);
       Vector<double>                       cell_rhs(dofs_per_cell);
       std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
-      std::vector<Vector<double>>          values(n_q, Vector<double>(fe.n_components()));
       std::vector<std::vector<Tensor<1,dim>>>  gradients(n_q, std::vector<Tensor<1,dim>>(fe.n_components()));
+      std::vector<unsigned int> components(dofs_per_cell);
+      std::vector<unsigned int> magnetic_dofs;
+      for (unsigned int i = 0; i < dofs_per_cell; ++i)
+      {
+          components[i] = fe.system_to_component_index(i).first;
+          if (components[i] >= B0 && components[i] < B0 + dim)
+              magnetic_dofs.push_back(i);
+      }
+      std::vector<double> divB(n_q);
+      std::vector<double> div_phi(dofs_per_cell);
+      std::vector<double> shape_values(dofs_per_cell);
   
       // Assembly
       for (const auto &cell : dof_handler.active_cell_iterators())
@@ -245,19 +259,16 @@ namespace mhd
           cell_matrix = 0.0;
           cell_rhs    = 0.0;
   
-          // Interpolated field B*
-          fe_values.get_function_values(Bstar, values);
-  
           // Gradients of all components
-          fe_values.get_function_gradients(Bstar, gradients);
+          fe_values.get_function_gradients(Bstar_with_ghosts, gradients);
  
           for (unsigned int i = 0; i < dofs_per_cell; ++i) {
-              const unsigned int ci = fe.system_to_component_index(i).first;
+              const unsigned int ci = components[i];
               if (ci < B0 || ci >= B0 + dim) cell_matrix(i,i) = 1.0;
           }
 
           // Local div(B*)
-          std::vector<double> divB(n_q, 0.0);
+          std::fill(divB.begin(), divB.end(), 0.0);
           for (unsigned int q = 0; q < n_q; ++q)
               for (unsigned int d = 0; d < dim; ++d)
                   divB[q] += gradients[q][B0 + d][d];
@@ -266,30 +277,28 @@ namespace mhd
           // Only magnetic components 4..6 participate.
           for (unsigned int q = 0; q < n_q; ++q){
               const double JxW = fe_values.JxW(q);
-          
-              for (unsigned int i = 0; i < dofs_per_cell; ++i)
+
+              for (unsigned int i : magnetic_dofs)
               {
-                  const unsigned int ci = fe.system_to_component_index(i).first;
-                  if (ci < B0 || ci >= B0 + dim) continue;
-          
-                  const unsigned int di = ci - B0;
+                  const unsigned int di = components[i] - B0;
                   const Tensor<1,dim> grad_i = fe_values.shape_grad(i,q);
-          
-                  const double div_phi_i = grad_i[di];
-                  const double phi_i = fe_values.shape_value(i,q);
-          
-                  for (unsigned int j = 0; j < dofs_per_cell; ++j)
+                  div_phi[i] = grad_i[di];
+                  shape_values[i] = fe_values.shape_value(i,q);
+              }
+
+              for (unsigned int i : magnetic_dofs)
+              {
+                  const double div_phi_i = div_phi[i];
+                  const double phi_i = shape_values[i];
+
+                  for (unsigned int j : magnetic_dofs)
                   {
-                      const unsigned int cj = fe.system_to_component_index(j).first;
-                      if (cj < B0 || cj >= B0 + dim) continue;
-                      const unsigned int dj = cj - B0;
-                      const Tensor<1,dim> grad_j = fe_values.shape_grad(j,q);
-          
-                      const double div_phi_j = grad_j[dj];
-                      const double phi_j = fe_values.shape_value(j,q);
-          
+                      const double div_phi_j = div_phi[j];
+                      const double phi_j = shape_values[j];
+                      const double mass_term =
+                          components[i] == components[j] ? phi_i * phi_j : 0.0;
                       cell_matrix(i,j) +=
-                          (phi_i * phi_j
+                          (mass_term
                            + lambda_div * div_phi_i * div_phi_j)
                           * JxW;
                   }
@@ -314,7 +323,8 @@ namespace mhd
       const double rhs_norm = rhs.l2_norm();
       if (rhs_norm < 1e-14) return;
 
-      SolverControl solver_control( 200, std::max(1e-14, 1e-8 * rhs_norm));
+      SolverControl solver_control(CGMmaxIt,
+                                   std::max(1e-14, 1e-8 * rhs_norm));
       LA::SolverCG solver( solver_control);
       LA::MPI::PreconditionJacobi preconditioner;
       preconditioner.initialize(projection_matrix);
