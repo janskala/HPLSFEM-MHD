@@ -16,6 +16,7 @@
 
 #include <memory>
 #include <array>
+#include <map>
 
 namespace LA
 {
@@ -90,7 +91,8 @@ namespace mhd
   private:
     void setup_parameters(Params&);
     void setup_system();
-    void assemble_system(bool estimate_dt = false);
+    void assemble_system(bool estimate_dt = false,
+                         bool reuse_cell_contributions = false);
     void save_state(const double time,
                     const unsigned int time_step,
                     const unsigned int output_counter);
@@ -145,6 +147,21 @@ namespace mhd
     LA::MPI::Vector       system_rhs;
     LA::MPI::Vector       residue;
     LA::MPI::Vector       distributed_solution; // for solver
+    struct CellAssemblyCache
+    {
+      std::vector<types::global_dof_index> dof_indices;
+      std::vector<double> state;
+      FullMatrix<double> matrix;
+      Vector<double> rhs;
+    };
+    std::map<CellId, CellAssemblyCache> cellAssemblyCache;
+    bool cellAssemblyCacheValid = false;
+    bool incrementalAssembly = false;
+    double incrementalAssemblyTolerance = 1e-8;
+    unsigned int lastReusedCellContributions = 0;
+    unsigned int lastAssembledCellContributions = 0;
+    unsigned int reusedCellContributionsThisStep = 0;
+    unsigned int assembledCellContributionsThisStep = 0;
 //     LA::MPI::Vector       eta,eta_dist;
     Vector<float>         shockIndicator;
     //BlockVector<float>   shockWeights;

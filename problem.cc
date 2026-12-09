@@ -115,6 +115,10 @@ namespace mhd
       linmaxIt = pars.prm.get_integer("Number of linearizations");
       linPrec = pars.prm.get_double("Linearization tolerance");
       linLevel = pars.prm.get_integer("Simple level");
+      incrementalAssembly =
+          pars.prm.get_bool("Incremental assembly");
+      incrementalAssemblyTolerance =
+          pars.prm.get_double("Incremental assembly tolerance");
       checkpointSavePeriod =
           pars.prm.get_double("Checkpoint save period");
       startStateFile =
@@ -249,6 +253,8 @@ namespace mhd
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "setup");
 #endif
+    cellAssemblyCache.clear();
+    cellAssemblyCacheValid = false;
 
     dof_handler.distribute_dofs(fe);
     locally_owned_dofs = dof_handler.locally_owned_dofs();
@@ -279,7 +285,7 @@ namespace mhd
       for (unsigned int i = 0; i < mhdeq->DIRK.maxStageAll; i++)
         DIRK[i].reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
     system_rhs.reinit(locally_owned_dofs, mpi_communicator); // no ghosts
-    residue.reinit(locally_owned_dofs, locally_relevant_dofs, mpi_communicator);
+    residue.reinit(locally_owned_dofs, mpi_communicator);
     distributed_solution.reinit(locally_owned_dofs, mpi_communicator); // for solver - no ghosts
     shockIndicator.reinit(triangulation.n_active_cells());
     shockWeights.reinit(triangulation.n_active_cells() * Nv);
@@ -401,7 +407,9 @@ namespace mhd
   }
 
   template <int dim>
-  void MHDProblem<dim>::assemble_system(const bool estimate_dt)
+  void MHDProblem<dim>::assemble_system(
+      const bool estimate_dt,
+      const bool reuse_cell_contributions)
   {
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "assembly");
@@ -490,8 +498,19 @@ namespace mhd
     for (unsigned int i = 0; i < dofs_per_cell; ++i)
       comp[i] = fe.system_to_component_index(i).first;
 
-    system_matrix = 0.0;
-    system_rhs = 0.0;
+    const bool reuse_cached_contributions =
+        incrementalAssembly && reuse_cell_contributions &&
+        cellAssemblyCacheValid;
+    if (!reuse_cached_contributions)
+    {
+      system_matrix = 0.0;
+      system_rhs = 0.0;
+      cellAssemblyCache.clear();
+      cellAssemblyCacheValid = false;
+    }
+
+    unsigned int locally_reused_cells = 0;
+    unsigned int locally_assembled_cells = 0;
 
     // Now we can begin with the loop over all cells:
     typename DoFHandler<dim>::active_cell_iterator cell = dof_handler.begin_active(),
@@ -500,13 +519,53 @@ namespace mhd
     for (; cell != endc; ++cell)
       if (cell->is_locally_owned())
       {
+        cell->get_dof_indices(local_dof_indices);
+        CellAssemblyCache *cached_cell = nullptr;
+        if (reuse_cached_contributions)
+        {
+          const auto cache_entry = cellAssemblyCache.find(cell->id());
+          AssertThrow(cache_entry != cellAssemblyCache.end(),
+                      ExcMessage("Missing cached contribution for active cell."));
+          cached_cell = &cache_entry->second;
+          AssertThrow(cached_cell->dof_indices == local_dof_indices &&
+                          cached_cell->state.size() == local_dof_indices.size(),
+                      ExcMessage("Cached cell assembly data no longer matches the mesh."));
+
+          double max_state_change = 0.0;
+          double max_state_scale = 1.0;
+          bool state_is_finite = true;
+          for (unsigned int i = 0; i < local_dof_indices.size(); ++i)
+          {
+            const double current_state = lin_solution[local_dof_indices[i]];
+            const double cached_state = cached_cell->state[i];
+            if (!std::isfinite(current_state) || !std::isfinite(cached_state))
+            {
+              state_is_finite = false;
+              break;
+            }
+            max_state_change =
+                std::max(max_state_change,
+                         std::abs(current_state - cached_state));
+            max_state_scale =
+                std::max({max_state_scale,
+                          std::abs(current_state),
+                          std::abs(cached_state)});
+          }
+          if (state_is_finite &&
+              max_state_change <= incrementalAssemblyTolerance *
+                                      max_state_scale)
+          {
+            ++locally_reused_cells;
+            continue;
+          }
+        }
+
+        ++locally_assembled_cells;
         cell_matrix = 0;
         cell_rhs = 0;
 
         fe_values.reinit(cell);
         //         fes_values.reinit(cells);
-
-        cell->get_dof_indices(local_dof_indices);
 
         const double w_e = std::clamp(
             std::exp2(0.02 * (static_cast<double>(cell->level()) - 6)),
@@ -602,18 +661,55 @@ namespace mhd
                                                      cell_rhs);
         }
 
-        // Transfer the local system into the global matrix.
+        if (cached_cell != nullptr)
+        {
+          cached_cell->matrix *= -1.0;
+          cached_cell->rhs *= -1.0;
+          constraints.distribute_local_to_global(cached_cell->matrix,
+                                                 cached_cell->rhs,
+                                                 cached_cell->dof_indices,
+                                                 system_matrix,
+                                                 system_rhs);
+        }
+
         constraints.distribute_local_to_global(cell_matrix,
                                                cell_rhs,
                                                local_dof_indices,
                                                system_matrix,
                                                system_rhs);
+
+        if (incrementalAssembly)
+        {
+          CellAssemblyCache &cache =
+              cached_cell == nullptr ? cellAssemblyCache[cell->id()]
+                                     : *cached_cell;
+          cache.dof_indices = local_dof_indices;
+          cache.matrix = cell_matrix;
+          cache.rhs = cell_rhs;
+          cache.state.resize(local_dof_indices.size());
+          for (unsigned int i = 0; i < local_dof_indices.size(); ++i)
+            cache.state[i] = lin_solution[local_dof_indices[i]];
+        }
       } // end of cell loop
 
     // TODO: using numerical flux instead of constraints - tutorial 33
 
     system_matrix.compress(VectorOperation::add);
     system_rhs.compress(VectorOperation::add);
+    if (incrementalAssembly)
+    {
+      cellAssemblyCacheValid = true;
+      const unsigned int local_counts[2] = {locally_reused_cells,
+                                             locally_assembled_cells};
+      unsigned int global_counts[2];
+      Utilities::MPI::sum(local_counts,
+                          mpi_communicator,
+                          global_counts);
+      lastReusedCellContributions = global_counts[0];
+      lastAssembledCellContributions = global_counts[1];
+      reusedCellContributionsThisStep += global_counts[0];
+      assembledCellContributionsThisStep += global_counts[1];
+    }
   }
 
   template <int dim>
@@ -864,6 +960,10 @@ namespace mhd
               << " vmax=" << mhdeq->getVmax()
               << " Etamax=" << mhdeq->getEtaMax()
               << " lin update=" << lastLinearizationUpdate;
+        if (incrementalAssembly)
+          pcout << " reused cells=" << reusedCellContributionsThisStep << "/"
+                << (reusedCellContributionsThisStep +
+                    assembledCellContributionsThisStep);
         pcout << std::endl;
       }
 
@@ -918,19 +1018,41 @@ namespace mhd
     mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
+    reusedCellContributionsThisStep = 0;
+    assembledCellContributionsThisStep = 0;
     for (;;)
     { // linearization
-      assemble_system(iter == 0);
+      assemble_system(iter == 0, incrementalAssembly && iter > 0);
       sitr += solve();
       corrections();
-      system_rhs = lin_solution;
-      system_rhs -= distributed_solution;
-      double err = system_rhs.linfty_norm(); // norm_sqr();
+      residue = lin_solution;
+      residue -= distributed_solution;
+      double err = residue.linfty_norm(); // norm_sqr();
 
       lastLinearizationUpdate = err;
       iter++;
       if (err < linPrec)
       {
+        if (incrementalAssembly && incrementalAssemblyTolerance > 0.0 &&
+            lastReusedCellContributions > 0)
+        {
+          lin_solution = solution;
+          assemble_system(false, false);
+          sitr += solve();
+          corrections();
+          residue = lin_solution;
+          residue -= distributed_solution;
+          err = residue.linfty_norm();
+          lastLinearizationUpdate = err;
+          ++iter;
+          if (err >= linPrec)
+          {
+            if (iter >= linmaxIt)
+              break;
+            solution.swap(lin_solution);
+            continue;
+          }
+        }
         break; // linfty_norm  || (sitr - lastSitr) < 3
       }
       if (iter >= linmaxIt)
@@ -945,6 +1067,8 @@ namespace mhd
     mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
+    reusedCellContributionsThisStep = 0;
+    assembledCellContributionsThisStep = 0;
     for (int i = 0; i < mhdeq->DIRK.maxStage; i++)
     {
       // pcout<<"DIRK stage: "<<i<<"\n";
@@ -953,16 +1077,40 @@ namespace mhd
       for (;;)
       { // linearization
         // pcout<<"lin. step: "<<iter<<"\n";
-        assemble_system(first_iteration_in_stage);
+        assemble_system(first_iteration_in_stage,
+                        incrementalAssembly && !first_iteration_in_stage);
         first_iteration_in_stage = false;
         sitr += solve();
         corrections();
-        system_rhs = lin_solution;
-        system_rhs -= distributed_solution;
-        double err = system_rhs.linfty_norm(); // norm_sqr();
+        residue = lin_solution;
+        residue -= distributed_solution;
+        double err = residue.linfty_norm(); // norm_sqr();
         lastLinearizationUpdate = err;
         iter++;
-        if (err < linPrec) break; // linfty_norm  || (sitr - lastSitr) < 3
+        if (err < linPrec)
+        {
+          if (incrementalAssembly && incrementalAssemblyTolerance > 0.0 &&
+              lastReusedCellContributions > 0)
+          {
+            lin_solution = solution;
+            assemble_system(false, false);
+            sitr += solve();
+            corrections();
+            residue = lin_solution;
+            residue -= distributed_solution;
+            err = residue.linfty_norm();
+            lastLinearizationUpdate = err;
+            ++iter;
+            if (err >= linPrec)
+            {
+              if (iter >= linmaxIt)
+                break;
+              solution.swap(lin_solution);
+              continue;
+            }
+          }
+          break; // linfty_norm  || (sitr - lastSitr) < 3
+        }
         if (iter >= linmaxIt)
           break;
         solution.swap(lin_solution);
@@ -1051,6 +1199,7 @@ namespace mhd
     if (needs_correction == 0)
       return;
 
+    cellAssemblyCacheValid = false;
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
     Vector<double> cell_rhs(dofs_per_cell);
     FullMatrix<double> cell_matrix(dofs_per_cell, dofs_per_cell);
