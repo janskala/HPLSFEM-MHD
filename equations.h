@@ -59,6 +59,8 @@ namespace mhd
     void setDIRKMethod(unsigned int);
     void setDIRKStage(unsigned int);
     void setThetaMethod();
+    void setThetaMethod(double);
+    void setConstantResistivity(double);
     
     void dumpenOsc(const bool isMax, const bool isSteep);
     void set_state_vector_for_qp(std::vector<Vector<double> >**,
@@ -70,7 +72,7 @@ namespace mhd
     
     void calucate_matrix_rhs(std::vector<FullMatrix<double>>&, Vector<double>&);
     void set_operators_full(std::vector<FullMatrix<double>>&);
-    void set_operators_diag(std::vector<FullMatrix<double>>&);
+    void set_operators_final(std::vector<FullMatrix<double>>&);
     void set_rhs_old(Vector<double>&);
     void set_rhs_theta(Vector<double>&);
     void set_rhs_DIRK(Vector<double>&);
@@ -92,6 +94,8 @@ namespace mhd
     void setDt(double);
     double getVmax();
     double getEta();
+    double getJOverRho() const { return JOR; }
+    double JOR = 0.0;
     double getEtaMax();
     double getEta(const Vector<double>& V)
     {
@@ -100,7 +104,7 @@ namespace mhd
           eta_model);
     }
     void useNRLinearization(bool);
-    bool isDiagonal();  // for DIRK - last step uses diagonal matrix
+    bool isFinalStage();
     
     void reinitFEval(const unsigned int);
     
@@ -142,7 +146,7 @@ namespace mhd
     
     bool          NRLin;               // Newton-Raphson linearization will be used
     bool          NRLinBck;            // Used in DIRK for backup NRLin in last part of DIRK
-    bool          diagonal;            // when DIRK is evaluating new values then use diagonal matrix
+    bool          finalStage;
     
     typedef void (MHDequations::*r2clcMat)(std::vector<FullMatrix<double>>&);
     r2clcMat clcMat;

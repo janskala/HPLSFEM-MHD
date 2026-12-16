@@ -17,7 +17,7 @@ SET(TARGET "HPLSFEM-MHD")
 # page of the documentation.
 SET(TARGET_SRC
   ${TARGET}.cc problem.cc refine.cc initcon.cc equations.cc boundary.cc
-  jacobi.cc params.cc resistivity.cc postprocessor.cc output.cc
+  jacobi.cc params.cc resistivity.cc rosenbrock.cc lifted_mhd.cc postprocessor.cc output.cc
   complete_elliptic_integrals.cc
   )
 
@@ -56,3 +56,83 @@ ENDIF()
 DEAL_II_INITIALIZE_CACHED_VARIABLES()
 PROJECT(${TARGET})
 DEAL_II_INVOKE_AUTOPILOT()
+
+OPTION(HPLSFEM_BUILD_TESTS "Build focused regression tests" OFF)
+IF(HPLSFEM_BUILD_TESTS)
+  ENABLE_TESTING()
+  ADD_EXECUTABLE(dirk_test
+    tests/dirk.cc equations.cc jacobi.cc params.cc resistivity.cc)
+  TARGET_INCLUDE_DIRECTORIES(dirk_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(dirk_test)
+  ADD_EXECUTABLE(resistivity_cap_test tests/resistivity_cap.cc resistivity.cc)
+  TARGET_INCLUDE_DIRECTORIES(resistivity_cap_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(resistivity_cap_test)
+  ADD_EXECUTABLE(rosenbrock_test tests/rosenbrock.cc rosenbrock.cc)
+  TARGET_INCLUDE_DIRECTORIES(rosenbrock_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(rosenbrock_test)
+  ADD_EXECUTABLE(lifted_mhd_test tests/lifted_mhd.cc lifted_mhd.cc rosenbrock.cc
+    equations.cc jacobi.cc params.cc resistivity.cc boundary.cc)
+  TARGET_INCLUDE_DIRECTORIES(lifted_mhd_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(lifted_mhd_test)
+  ADD_TEST(NAME dirk COMMAND dirk_test "${CMAKE_CURRENT_SOURCE_DIR}/params.prm")
+  ADD_TEST(NAME resistivity_cap COMMAND resistivity_cap_test)
+  ADD_TEST(NAME rosenbrock COMMAND rosenbrock_test)
+  ADD_TEST(NAME lifted_mhd COMMAND lifted_mhd_test "${CMAKE_CURRENT_SOURCE_DIR}/params.prm")
+  FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-smoke/results")
+  ADD_TEST(NAME rosenbrock_smoke
+    COMMAND "${CMAKE_COMMAND}"
+      "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+      "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-smoke.prm"
+      "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-smoke"
+      -DRANKS=1
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-smoke.cmake")
+  FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-cap-smoke/results")
+  ADD_TEST(NAME rosenbrock_cap_smoke
+    COMMAND "${CMAKE_COMMAND}"
+      "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+      "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-cap-smoke.prm"
+      "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-cap-smoke"
+      -DRANKS=1
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-cap-smoke.cmake")
+  IF(DEAL_II_MPIEXEC AND DEAL_II_MPIEXEC_NUMPROC_FLAG)
+    ADD_TEST(NAME rosenbrock_mpi
+      COMMAND "${DEAL_II_MPIEXEC}" ${DEAL_II_MPIEXEC_NUMPROC_FLAG} 2
+        ${DEAL_II_MPIEXEC_PREFLAGS} $<TARGET_FILE:rosenbrock_test>
+        ${DEAL_II_MPIEXEC_POSTFLAGS})
+    SET_TESTS_PROPERTIES(rosenbrock_mpi PROPERTIES PROCESSORS 2)
+    ADD_TEST(NAME lifted_mhd_mpi
+      COMMAND "${DEAL_II_MPIEXEC}" ${DEAL_II_MPIEXEC_NUMPROC_FLAG} 2
+        ${DEAL_II_MPIEXEC_PREFLAGS} $<TARGET_FILE:lifted_mhd_test>
+        "${CMAKE_CURRENT_SOURCE_DIR}/params.prm" ${DEAL_II_MPIEXEC_POSTFLAGS})
+    SET_TESTS_PROPERTIES(lifted_mhd_mpi PROPERTIES PROCESSORS 2)
+    FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-smoke-mpi/results")
+    ADD_TEST(NAME rosenbrock_smoke_mpi
+      COMMAND "${CMAKE_COMMAND}"
+        "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+        "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-smoke.prm"
+        "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-smoke-mpi"
+        "-DMPIEXEC=${DEAL_II_MPIEXEC}"
+        "-DNUMPROC_FLAG=${DEAL_II_MPIEXEC_NUMPROC_FLAG}"
+        -DRANKS=2
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-smoke.cmake")
+    SET_TESTS_PROPERTIES(rosenbrock_smoke_mpi PROPERTIES PROCESSORS 2)
+    FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-cap-smoke-mpi/results")
+    ADD_TEST(NAME rosenbrock_cap_smoke_mpi
+      COMMAND "${CMAKE_COMMAND}"
+        "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+        "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-cap-smoke.prm"
+        "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/rosenbrock-cap-smoke-mpi"
+        "-DMPIEXEC=${DEAL_II_MPIEXEC}"
+        "-DNUMPROC_FLAG=${DEAL_II_MPIEXEC_NUMPROC_FLAG}"
+        -DRANKS=2
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/rosenbrock-cap-smoke.cmake")
+    SET_TESTS_PROPERTIES(rosenbrock_cap_smoke_mpi PROPERTIES PROCESSORS 2)
+  ENDIF()
+  FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dirk-smoke/results")
+  ADD_TEST(NAME dirk_stages
+    COMMAND "${CMAKE_COMMAND}"
+      "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+      "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.prm"
+      "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/dirk-smoke"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.cmake")
+ENDIF()

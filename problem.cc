@@ -7,11 +7,13 @@
 #include <filesystem>
 
 #include "problem.h"
+#include "lifted_mhd.h"
 
 namespace mhd
 {
   template <int dim> // One dimension - all MHD variables are aproximated by Lagrange elements
   MHDProblem<dim>::MHDProblem(Params &pars) : mpi_communicator(MPI_COMM_WORLD),
+                                              parameters(pars),
                                               triangulation(mpi_communicator,
                                                             typename Triangulation<dim>::MeshSmoothing(Triangulation<dim>::smoothing_on_refinement |
                                                                                                        Triangulation<dim>::smoothing_on_coarsening)),
@@ -119,12 +121,25 @@ namespace mhd
           pars.prm.get_bool("Incremental assembly");
       incrementalAssemblyTolerance =
           pars.prm.get_double("Incremental assembly tolerance");
+      pars.prm.enter_subsection("LS weights");
+      jEtaBoost = pars.prm.get_double("J eta boost");
+      jEtaReference = pars.prm.get_double("J eta reference");
+      pars.prm.leave_subsection();
       checkpointSavePeriod =
           pars.prm.get_double("Checkpoint save period");
       startStateFile =
           pars.prm.get("Start state");
       gausIntOrd = pars.prm.get_integer("Gauss int ord");
       intMethod = pars.prm.get_integer("Time integration");
+      rosenbrockMaxDt = pars.prm.get_double("Rosenbrock max timestep");
+      rosenbrockReferenceDt =
+          pars.prm.get_double("Rosenbrock boundary reference timestep");
+      rosenbrockRelativeTolerance =
+          pars.prm.get_double("Rosenbrock relative tolerance");
+      rosenbrockAbsoluteTolerance =
+          pars.prm.get_double("Rosenbrock absolute tolerance");
+      rosenbrockConstraintTolerance =
+          pars.prm.get_double("Rosenbrock constraint tolerance");
     }
     pars.prm.leave_subsection();
     pars.prm.enter_subsection("Mesh refinement");
@@ -583,7 +598,6 @@ namespace mhd
           fe_values.get_function_gradients(DIRK[i], *(pVecTen[2 + i]));
         }
 
-        mhdeq->setThetaMethod();
         mhdeq->useNRLinearization(cell_uses_newton);
         std::array<double, Ne> weighted_rhs_terms;
         for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
@@ -595,17 +609,30 @@ namespace mhd
           mhdeq->setFEvals(fe_values, q_point);
           mhdeq->calucate_matrix_rhs(operator_matrixes, cell_rhs_lin);
 
+          // Stiffen the j = curl B rows where |j|/rho is significant (frozen
+          // at the old time level, so this does not feed back).
+          std::array<double, Ne> qp_weights;
+          std::copy(weights, weights + Ne, qp_weights.begin());
+          if (jEtaBoost > 1.0 && jEtaReference > 0.0)
+          {
+            const double boost =
+                1.0 + (jEtaBoost - 1.0) *
+                          std::min(1.0, mhdeq->getJOverRho() / jEtaReference);
+            for (unsigned int m = 8; m <= 10; ++m)
+              qp_weights[m] *= boost;
+          }
+
           const double weighted_JxW = fe_values.JxW(q_point) * w_e;
           for (unsigned int m = 0; m < Ne; ++m)
             weighted_rhs_terms[m] =
-                cell_rhs_lin(m) * weights[m] * weighted_JxW;
+                cell_rhs_lin(m) * qp_weights[m] * weighted_JxW;
 
           for (unsigned int i = 0; i < dofs_per_cell; ++i)
           {
             const unsigned int ci = comp[i];
             for (unsigned int m = 0; m < Ne; ++m)
               weighted_operator_values[i][m] =
-                  operator_matrixes[i](m, ci) * weights[m];
+                  operator_matrixes[i](m, ci) * qp_weights[m];
           }
 
           for (unsigned int i = 0; i < dofs_per_cell; i++)
@@ -812,30 +839,374 @@ namespace mhd
   }
 
   template <int dim>
+  void MHDProblem<dim>::run_rosenbrock()
+  {
+    if constexpr (dim != 2)
+      throw std::invalid_argument("Rosenbrock-W2 currently supports only 2D.");
+    else
+    {
+      parameters.prm.enter_subsection("Simulation");
+      const int eta_method = parameters.prm.get_integer("eta method");
+      const double eta_coefficient = parameters.prm.get_double("eta param 1");
+      const double eta_threshold = parameters.prm.get_double("eta param 2");
+      parameters.prm.leave_subsection();
+      if (eta_method == 1)
+        throw std::invalid_argument(
+            "Rosenbrock-W2 does not yet support current-density resistivity.");
+      const bool track_cap = eta_method == 2;
+      const double cap = track_cap ? eta_threshold + 0.1 / eta_coefficient : 0.0;
+      if (track_cap &&
+          (!std::isfinite(eta_coefficient) || eta_coefficient <= 0.0 ||
+           !std::isfinite(eta_threshold) || eta_threshold < 0.0 ||
+           !std::isfinite(cap) || cap <= eta_threshold))
+        throw std::invalid_argument("Invalid Rosenbrock-W2 drift resistivity parameters.");
+      if (FEO != 1 || initRefin != 0 || checkpointSavePeriod != 0.0 ||
+          !startStateFile.empty() || incrementalAssembly)
+        throw std::invalid_argument(
+            "Rosenbrock-W2 requires Q1, no initial refinement, checkpoints, restart or incremental assembly.");
+      if (CGMmaxIt <= 0 || !std::isfinite(CGMprec) || CGMprec <= 0.0 ||
+          !std::isfinite(totalTime) || !std::isfinite(outputFreq))
+        throw std::invalid_argument("Invalid Rosenbrock-W2 solver or time settings.");
+      for (const double value : {rosenbrockMaxDt, rosenbrockReferenceDt,
+                                 rosenbrockRelativeTolerance,
+                                 rosenbrockAbsoluteTolerance,
+                                 rosenbrockConstraintTolerance})
+        if (!std::isfinite(value) || value <= 0.0)
+          throw std::invalid_argument("Rosenbrock-W2 timesteps and tolerances must be finite and positive.");
+
+      std::vector<unsigned int> repetitions(dim);
+      double lengths[dim];
+      for (unsigned int d = 0; d < dim; ++d)
+      {
+        lengths[d] = boxP2[d] - boxP1[d];
+        if (!std::isfinite(lengths[d]) || lengths[d] <= 0.0)
+          throw std::invalid_argument("Rosenbrock-W2 requires a valid simulation box.");
+      }
+      const double minimum_length = *std::min_element(lengths, lengths + dim);
+      for (unsigned int d = 0; d < dim; ++d)
+        repetitions[d] = std::max(1U, static_cast<unsigned int>(
+            lengths[d] / minimum_length + 0.5));
+      GridGenerator::subdivided_hyper_rectangle(
+          triangulation, repetitions, boxP1, boxP2, true);
+      triangulation.refine_global(initSplit);
+      mhdeq->setMinh(GridTools::minimal_cell_diameter(triangulation) / FEO);
+      setup_system();
+      project_initial_conditions();
+
+      FESystem<2> lifted_fe(FE_Q<2>(1), Nv + Nt);
+      DoFHandler<2> lifted_dofs(triangulation);
+      lifted_dofs.distribute_dofs(lifted_fe);
+      LiftedMHDOperator2D lifted(lifted_dofs, parameters, rosenbrockReferenceDt);
+      const IndexSet lifted_owned = lifted_dofs.locally_owned_dofs();
+      IndexSet lifted_relevant;
+      DoFTools::extract_locally_relevant_dofs(lifted_dofs, lifted_relevant);
+      RosenbrockVector state(lifted_owned, mpi_communicator),
+          ghosted_state(lifted_owned, lifted_relevant, mpi_communicator),
+          full(lifted_owned, mpi_communicator), half(lifted_owned, mpi_communicator),
+          fine(lifted_owned, mpi_communicator), stage(lifted_owned, mpi_communicator),
+          residual(lifted_owned, mpi_communicator);
+      std::vector<types::global_dof_index> physical_indices(fe.n_dofs_per_cell()),
+          lifted_indices(lifted_fe.n_dofs_per_cell());
+      const auto transfer = [&](const bool to_lifted) {
+        if (!to_lifted)
+        {
+          distributed_solution = 0.0;
+          ghosted_state = state;
+        }
+        auto physical_cell = dof_handler.begin_active();
+        auto lifted_cell = lifted_dofs.begin_active();
+        for (; physical_cell != dof_handler.end(); ++physical_cell, ++lifted_cell)
+          if (physical_cell->is_locally_owned())
+          {
+            physical_cell->get_dof_indices(physical_indices);
+            lifted_cell->get_dof_indices(lifted_indices);
+            for (unsigned int i = 0; i < fe.n_dofs_per_cell(); ++i)
+            {
+              const auto component = fe.system_to_component_index(i);
+              const auto lifted_local = lifted_fe.component_to_system_index(
+                  component.first, component.second);
+              const auto physical_index = physical_indices[i];
+              const auto lifted_index = lifted_indices[lifted_local];
+              if (to_lifted && lifted_owned.is_element(lifted_index))
+                state[lifted_index] = solution[physical_index];
+              else if (!to_lifted && locally_owned_dofs.is_element(physical_index))
+                distributed_solution[physical_index] = ghosted_state[lifted_index];
+            }
+          }
+        if (to_lifted)
+          state.compress(VectorOperation::insert);
+        else
+        {
+          distributed_solution.compress(VectorOperation::insert);
+          solution = distributed_solution;
+        }
+      };
+      transfer(true);
+      lifted.initialize_algebraic(state, 60, 0.1 * rosenbrockConstraintTolerance);
+      transfer(false);
+      unsigned int output_counter = 0, accepted = 0, rejected = 0, cap_events = 0;
+      double time = 0.0, timestep = rosenbrockMaxDt, last_output = 0.0;
+      output_results(output_counter++, time);
+      RosenbrockMatrix jacobian, mass, stage_matrix;
+      lifted.reinit_matrix(jacobian);
+      lifted.reinit_matrix(mass);
+      lifted.reinit_matrix(stage_matrix);
+      const double event_tolerance = std::max(
+          128.0 * std::numeric_limits<double>::epsilon() *
+              std::max(1.0, std::abs(cap)),
+          1e-9);
+      std::vector<double> previous_drift;
+      std::vector<LiftedCapSide> pending_sides;
+      if (track_cap)
+      {
+        previous_drift = lifted.drift_samples(state);
+        pending_sides.resize(previous_drift.size(), LiftedCapSide::automatic);
+        bool on_switch = false;
+        for (const double value : previous_drift)
+          on_switch = on_switch || std::abs(value - cap) <= event_tolerance ||
+                      std::abs(value - eta_threshold) <= event_tolerance;
+        if (Utilities::MPI::max(on_switch ? 1U : 0U, mpi_communicator) != 0)
+          throw std::runtime_error(
+              "Rosenbrock-W2 initial state is too close to a resistivity switch.");
+      }
+      const auto global_any = [&](const bool local) {
+        return Utilities::MPI::max(local ? 1U : 0U, mpi_communicator) != 0;
+      };
+      const auto take_step = [&](const RosenbrockVector &input, const double h,
+                                 RosenbrockVector &output,
+                                 const std::vector<LiftedCapSide> *sides) {
+        lifted.evaluate(input, residual, &jacobian, &mass, sides, event_tolerance);
+        stage_matrix.copy_from(mass);
+        stage_matrix.add(-rosenbrock_w2_gamma() * h, jacobian);
+        rosenbrock_w2_step(
+            input, h, jacobian, stage_matrix,
+            [&](const RosenbrockVector &x, RosenbrockVector &f) {
+              lifted.evaluate(x, f);
+            },
+            CGMmaxIt, CGMprec, std::min(1e-10, rosenbrockRelativeTolerance * 0.01),
+            stage, output);
+        lifted.evaluate(stage, residual);
+        const double stage_defect = lifted.algebraic_residual_norm(residual);
+        lifted.evaluate(output, residual);
+        return std::max(stage_defect, lifted.algebraic_residual_norm(residual));
+      };
+      while (time < totalTime)
+      {
+        double h = std::min(timestep, totalTime - time);
+        if (!(h > 0.0) || time + h == time)
+          throw std::runtime_error("Rosenbrock-W2 timestep cannot advance time.");
+        double ratio = std::numeric_limits<double>::infinity();
+        std::vector<LiftedCapSide> localized_sides(
+            pending_sides.size(), LiftedCapSide::automatic);
+        std::vector<double> fine_drift;
+        bool localized = false, unresolved_crossing = false;
+        try
+        {
+          const auto *restart_sides = track_cap ? &pending_sides : nullptr;
+          double defect = take_step(state, h, full, restart_sides);
+          std::vector<double> full_stage_drift, full_drift, half_stage_drift,
+              half_drift, fine_stage_drift;
+          if (track_cap)
+          {
+            full_stage_drift = lifted.drift_samples(stage);
+            full_drift = lifted.drift_samples(full);
+          }
+          defect = std::max(
+              defect, take_step(state, 0.5 * h, half, restart_sides));
+          if (track_cap)
+          {
+            half_stage_drift = lifted.drift_samples(stage);
+            half_drift = lifted.drift_samples(half);
+          }
+          defect = std::max(defect, take_step(half, 0.5 * h, fine, nullptr));
+          if (track_cap)
+          {
+            fine_stage_drift = lifted.drift_samples(stage);
+            fine_drift = lifted.drift_samples(fine);
+
+            bool activation_crossing = false;
+            bool cap_endpoint_crossing = false, cap_hidden_crossing = false;
+            for (std::size_t i = 0; i < fine_drift.size(); ++i)
+            {
+              const double path[] = {
+                  previous_drift[i], full_stage_drift[i], full_drift[i],
+                  previous_drift[i], half_stage_drift[i], half_drift[i],
+                  fine_stage_drift[i], fine_drift[i]};
+              for (unsigned int p = 0; p + 1 < 8; ++p)
+                if (p != 2 &&
+                    (path[p] - eta_threshold) * (path[p + 1] - eta_threshold) < 0.0)
+                  activation_crossing = true;
+              if (pending_sides[i] != LiftedCapSide::automatic)
+                continue;
+              const bool sample_endpoint_crossing =
+                  (previous_drift[i] - cap) * (fine_drift[i] - cap) < 0.0;
+              cap_endpoint_crossing =
+                  cap_endpoint_crossing || sample_endpoint_crossing;
+              if (!sample_endpoint_crossing)
+                for (unsigned int p = 0; p + 1 < 8; ++p)
+                  if (p != 2 &&
+                      (path[p] - cap) * (path[p + 1] - cap) < 0.0)
+                    cap_hidden_crossing = true;
+            }
+            if (global_any(activation_crossing))
+              throw std::runtime_error(
+                  "Rosenbrock-W2 cannot yet handle resistivity activation crossings.");
+            const bool global_endpoint_crossing = global_any(cap_endpoint_crossing);
+            const bool global_hidden_crossing = global_any(cap_hidden_crossing);
+            if (global_endpoint_crossing && !global_hidden_crossing)
+            {
+              double lo = 0.0, hi = h;
+              for (unsigned int iteration = 0; iteration < 40; ++iteration)
+              {
+                const double midpoint = 0.5 * (lo + hi);
+                RosenbrockVector midpoint_half(lifted_owned, mpi_communicator),
+                    midpoint_fine(lifted_owned, mpi_communicator);
+                take_step(state, 0.5 * midpoint, midpoint_half, restart_sides);
+                take_step(midpoint_half, 0.5 * midpoint, midpoint_fine, nullptr);
+                const auto midpoint_drift = lifted.drift_samples(midpoint_fine);
+                bool crossed = false;
+                for (std::size_t i = 0; i < midpoint_drift.size(); ++i)
+                  if (pending_sides[i] == LiftedCapSide::automatic &&
+                      (previous_drift[i] - cap) * (midpoint_drift[i] - cap) <= 0.0 &&
+                      previous_drift[i] != cap)
+                    crossed = true;
+                if (global_any(crossed))
+                  hi = midpoint;
+                else
+                  lo = midpoint;
+              }
+              h = hi;
+              if (!(h > 0.0) || time + h == time)
+                throw std::runtime_error("Rosenbrock-W2 cap event cannot advance time.");
+              defect = take_step(state, h, full, restart_sides);
+              defect = std::max(
+                  defect, take_step(state, 0.5 * h, half, restart_sides));
+              defect = std::max(defect, take_step(half, 0.5 * h, fine, nullptr));
+              full_stage_drift = lifted.drift_samples(stage);
+              full_drift = lifted.drift_samples(full);
+              half_stage_drift = lifted.drift_samples(stage);
+              half_drift = lifted.drift_samples(half);
+              fine_stage_drift = lifted.drift_samples(stage);
+              fine_drift = lifted.drift_samples(fine);
+              bool local_event = false;
+              for (std::size_t i = 0; i < fine_drift.size(); ++i)
+                if (pending_sides[i] == LiftedCapSide::automatic &&
+                    std::abs(fine_drift[i] - cap) <= event_tolerance &&
+                    std::abs(previous_drift[i] - cap) > event_tolerance)
+                {
+                  localized_sides[i] = previous_drift[i] < cap ?
+                      LiftedCapSide::capped : LiftedCapSide::active;
+                  local_event = true;
+                }
+              localized = global_any(local_event);
+              if (!localized)
+                throw std::runtime_error("Rosenbrock-W2 could not localize cap event.");
+            }
+            else if (global_hidden_crossing)
+              unresolved_crossing = true;
+          }
+          double local_error = 0.0;
+          for (const auto i : lifted_owned)
+          {
+            const double scale = rosenbrockAbsoluteTolerance +
+                rosenbrockRelativeTolerance * std::max(std::abs(state[i]),
+                                                        std::abs(fine[i]));
+            local_error = std::max(local_error, std::abs(fine[i] - full[i]) / scale);
+          }
+          ratio = std::max(Utilities::MPI::max(local_error, mpi_communicator),
+                           defect / rosenbrockConstraintTolerance);
+          if (track_cap)
+          {
+            double event_error = 0.0;
+            for (std::size_t i = 0; i < fine_drift.size(); ++i)
+              if (localized_sides[i] != LiftedCapSide::automatic)
+                event_error = std::max(
+                    event_error, std::abs(fine_drift[i] - cap) / event_tolerance);
+            ratio = std::max(
+                ratio, Utilities::MPI::max(event_error, mpi_communicator));
+            if (global_any(unresolved_crossing))
+              ratio = std::max(ratio, 2.0);
+          }
+          if (!std::isfinite(ratio))
+            throw std::runtime_error("Non-finite Rosenbrock-W2 error estimate.");
+        }
+        catch (const InvalidLiftedMHDState &)
+        {
+          ratio = std::numeric_limits<double>::infinity();
+        }
+        if (ratio <= 1.0)
+        {
+          state = fine;
+          if (track_cap)
+          {
+            previous_drift = std::move(fine_drift);
+            for (std::size_t i = 0; i < pending_sides.size(); ++i)
+              if (localized_sides[i] != LiftedCapSide::automatic)
+                pending_sides[i] = localized_sides[i];
+              else if (pending_sides[i] != LiftedCapSide::automatic &&
+                       std::abs(previous_drift[i] - cap) > event_tolerance)
+                pending_sides[i] = LiftedCapSide::automatic;
+            if (localized)
+            {
+              ++cap_events;
+              pcout << "Rosenbrock-W2 cap event at time " << time + h << std::endl;
+            }
+          }
+          time += h;
+          ++accepted;
+          if (outputFreq == 0.0 || time >= output_counter * outputFreq ||
+              time >= totalTime)
+          {
+            transfer(false);
+            output_results(output_counter++, time);
+            last_output = time;
+          }
+        }
+        else
+          ++rejected;
+        const double factor = std::isfinite(ratio)
+            ? (ratio > 0.0 ? std::clamp(0.8 * std::pow(ratio, -1.0 / 3.0),
+                                       0.2, 2.0) : 2.0)
+            : 0.5;
+        timestep = std::min(rosenbrockMaxDt, h * factor);
+      }
+      if (last_output != time)
+      {
+        transfer(false);
+        output_results(output_counter++, time);
+      }
+      pcout << "Rosenbrock-W2 time=" << time << " accepted=" << accepted
+            << " rejected=" << rejected
+            << (track_cap ? " cap_events=" + std::to_string(cap_events) : "")
+            << std::endl;
+    }
+  }
+
+  template <int dim>
   void MHDProblem<dim>::run()
   {
+    if (intMethod == 6)
+    {
+      run_rosenbrock();
+      return;
+    }
     unsigned int sitr, output_counter = 0;
     unsigned int time_step = 0;
     unsigned int iter /*,linReset*/;
     //     double lastErr,err;
     // bool overflow=false;
-    double sz[dim], maxSiz = 0.0;
+    double sz[dim];
     std::vector<unsigned int> rep(dim);
 
     pcout << "Initial mesh refinement..." << std::endl;
     for (unsigned int i = 0; i < dim; i++)
-    {
       sz[i] = std::fabs(boxP1[i] - boxP2[i]);
-      if (sz[i] > maxSiz)
-        maxSiz = sz[i];
-    }
-    // initial refinement of the box is non-homogenous in order to have cube cells (if possible)
+
+    const double minSiz = *std::min_element(sz, sz + dim);
+    // Match subdivisions to the shortest box dimension for near-cubic cells.
     for (unsigned int i = 0; i < dim; i++)
-    {
-      rep[i] = (unsigned int)(4 * sz[i] / maxSiz + 0.5);
-      if (rep[i] == 0)
-        rep[i] = 1;
-    }
+      rep[i] = std::max(
+          1u, static_cast<unsigned int>(sz[i] / minSiz + 0.5));
 
     GridGenerator::subdivided_hyper_rectangle(triangulation, rep, boxP1, boxP2, true); // set box and colorize boundaries
     bool resume = false;
@@ -1064,19 +1435,23 @@ namespace mhd
   template <int dim>
   void MHDProblem<dim>::DIRKmethod(unsigned int &iter, unsigned int &sitr)
   {
+    const double step_time = current_time;
     mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
+    lastLinearizationUpdate = 0.0;
     reusedCellContributionsThisStep = 0;
     assembledCellContributionsThisStep = 0;
     for (int i = 0; i < mhdeq->DIRK.maxStage; i++)
     {
-      // pcout<<"DIRK stage: "<<i<<"\n";
       mhdeq->setDIRKStage(i);
+      current_time = step_time + mhdeq->DIRK.tau[mhdeq->DIRK.method][i] *
+                                     mhdeq->getDt();
       bool first_iteration_in_stage = true;
+      unsigned int stage_iter = 0;
+      double stage_update = 0.0;
       for (;;)
       { // linearization
-        // pcout<<"lin. step: "<<iter<<"\n";
         assemble_system(first_iteration_in_stage,
                         incrementalAssembly && !first_iteration_in_stage);
         first_iteration_in_stage = false;
@@ -1085,8 +1460,11 @@ namespace mhd
         residue = lin_solution;
         residue -= distributed_solution;
         double err = residue.linfty_norm(); // norm_sqr();
-        lastLinearizationUpdate = err;
+        AssertThrow(std::isfinite(err),
+                    ExcMessage("Non-finite DIRK linearization update."));
+        stage_update = err;
         iter++;
+        ++stage_iter;
         if (err < linPrec)
         {
           if (incrementalAssembly && incrementalAssemblyTolerance > 0.0 &&
@@ -1099,11 +1477,14 @@ namespace mhd
             residue = lin_solution;
             residue -= distributed_solution;
             err = residue.linfty_norm();
-            lastLinearizationUpdate = err;
+            AssertThrow(std::isfinite(err),
+                        ExcMessage("Non-finite DIRK linearization update."));
+            stage_update = err;
             ++iter;
+            ++stage_iter;
             if (err >= linPrec)
             {
-              if (iter >= linmaxIt)
+              if (stage_iter >= linmaxIt)
                 break;
               solution.swap(lin_solution);
               continue;
@@ -1111,19 +1492,33 @@ namespace mhd
           }
           break; // linfty_norm  || (sitr - lastSitr) < 3
         }
-        if (iter >= linmaxIt)
+        if (stage_iter >= linmaxIt)
           break;
         solution.swap(lin_solution);
       }
+      lastLinearizationUpdate = std::max(lastLinearizationUpdate, stage_update);
+      if (stage_update >= linPrec)
+        pcout << "WARN: DIRK stage " << i + 1
+              << " reached the linearization limit with update "
+              << stage_update << std::endl;
       DIRK[i] = solution;
+      lin_solution = solution;
     }
-    //     output_results(1);
-    //     pcout<<iter<<" lin it, DIRK end stage: "<<mhdeq->DIRK.maxStage<<"\n";
-    mhdeq->setDIRKStage(mhdeq->DIRK.maxStage);
-    assemble_system(true);
-    sitr += solve();
-    corrections();
-    //     output_results(2);
+    bool stiffly_accurate = true;
+    const int stages = mhdeq->DIRK.maxStage;
+    for (int i = 0; i < stages; ++i)
+      if (mhdeq->DIRK.ab[mhdeq->DIRK.method][stages][i] !=
+          mhdeq->DIRK.ab[mhdeq->DIRK.method][stages-1][i])
+        stiffly_accurate = false;
+    if (!stiffly_accurate)
+    {
+      current_time = step_time + mhdeq->getDt();
+      mhdeq->setDIRKStage(stages);
+      assemble_system(true);
+      sitr += solve();
+      corrections();
+    }
+    current_time = step_time;
   }
 
   template <int dim>

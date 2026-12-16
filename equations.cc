@@ -116,7 +116,7 @@ namespace mhd
     DIRK.tau[2][1]=0.5-alp;
     
     // DIRK(3,3)
-    alp=0.5;  // or 1/6
+    alp=0.435866521508459; // Third-order stiffly accurate SDIRK root.
     double t2=(1.0+alp)*0.5;
     double b1=-(6.0*alp*alp-16.0*alp+1.0)*0.25;
     double b2=(6.0*alp*alp-20.0*alp+5.0)*0.25;
@@ -134,7 +134,7 @@ namespace mhd
     DIRK.tau[3][2]=1.0;
     
     // DIRK(3,4)
-    alp=2.0*std::cos(2.0*std::asin(1.0)/18.0);
+    alp=2.0*std::cos(2.0*std::asin(1.0)/18.0)/std::sqrt(3.0);
     t2=(1.0+alp)*0.5;
     b1=(1.0+alp);
     DIRK.ab[4][0][0]=t2;
@@ -207,47 +207,69 @@ namespace mhd
     DIRK.method=-1;
     DIRK.maxStage=-1;
     DIRK.stage=-1;
-    diagonal=false;
+    finalStage=false;
+  }
+
+  template <int dim>
+  void MHDequations<dim>::setThetaMethod(const double coefficient)
+  {
+    AssertThrow(std::isfinite(coefficient) && coefficient >= 0.0 &&
+                    coefficient <= 1.0,
+                ExcMessage("Theta must be finite and between zero and one."));
+    setThetaMethod();
+    theta = coefficient;
+  }
+
+  template <int dim>
+  void MHDequations<dim>::setConstantResistivity(const double value)
+  {
+    AssertThrow(std::isfinite(value), ExcMessage("Resistivity must be finite."));
+    eta_model = ConstantResistivity{value};
   }
   
   template <int dim>
   void MHDequations<dim>::setDIRKMethod(unsigned int m)
   {
+    AssertThrow(m < 5, ExcMessage("Unknown DIRK method."));
     DIRK.method=m;
     DIRK.maxStage=DIRK.stages[m];
     DIRK.stage=0;
     clcMat=&MHDequations::set_operators_full;
     clcRhs=&MHDequations::set_rhs_DIRK;
+    finalStage=false;
     NRLinBck=NRLin;
   }
   
   template <int dim>
   void MHDequations<dim>::setDIRKStage(unsigned int s)
   {
-    if (int(s)>=DIRK.maxStage){
+    AssertThrow(DIRK.method >= 0 && DIRK.method < 5,
+                ExcMessage("DIRK method has not been selected."));
+    AssertThrow(s <= static_cast<unsigned int>(DIRK.maxStage),
+                ExcMessage("Invalid DIRK stage."));
+    if (int(s)==DIRK.maxStage){
       DIRK.stage=DIRK.maxStage-1;
       theta=1.0;
       NRLin=false;    // In the last step we have pure explicit evaluation
       // set evaluation functions
-      clcMat=&MHDequations::set_operators_diag;
+      clcMat=&MHDequations::set_operators_final;
       clcRhs=&MHDequations::set_rhs_DIRK_last;
-      diagonal=true;
+      finalStage=true;
     }else{
       DIRK.stage=s;
-      theta=DIRK.tau[DIRK.method][s]; // DIRK.ab[DIRK.method][s][s]*
-      if (s==0){  // set evaluation functions
-        clcMat=&MHDequations::set_operators_full;
-        clcRhs=&MHDequations::set_rhs_DIRK;
+      theta=DIRK.ab[DIRK.method][s][s];
+      clcMat=&MHDequations::set_operators_full;
+      clcRhs=&MHDequations::set_rhs_DIRK;
+      finalStage=false;
+      if (s==0)
         NRLin=NRLinBck;
-        diagonal=false;
-      }
     }
   }
   
   template <int dim>
-  bool MHDequations<dim>::isDiagonal()
+  bool MHDequations<dim>::isFinalStage()
   {
-    return diagonal;
+    return finalStage;
   }
   
   template <int dim>
@@ -308,6 +330,7 @@ namespace mhd
       S0[7]=buf+pc;
     }
     ETA = getEta(S0);
+    JOR = std::sqrt(S0[8]*S0[8]+S0[9]*S0[9]+S0[10]*S0[10])/S0[0];
     
     Vector<double>& Sl=*V[1]; // State vector from lin. it.
     if (Sl[0]<rhc){
@@ -385,15 +408,21 @@ namespace mhd
   }
   
   template <int dim>
-  void MHDequations<dim>::set_operators_diag(std::vector<FullMatrix<double>>& O)
+  void MHDequations<dim>::set_operators_final(std::vector<FullMatrix<double>>& O)
   {
+    JacobiM(*V[1]);
     for(unsigned int i=0;i<O.size();i++){
 
       for(unsigned int k=0;k<Ne;k++)
         for(unsigned int l=0;l<Nv;l++)
           O[i](k,l)=0.0;
-      // diagonal part
-      for(unsigned int l=0;l<Nv;l++) O[i](l,l)=fev[l][i];
+      // Project the time-dependent variables while retaining the constraints.
+      for(unsigned int l=0;l<Nt;l++) O[i](l,l)=fev[l][i];
+      for(unsigned int l=Nt;l<Nv;l++) O[i](l,l)=dt*fev[l][i];
+      for(unsigned int d=0;d<dim;d++)
+        for(unsigned int k=Nt;k<Ne;k++)
+          for(unsigned int l=0;l<Nv;l++)
+            O[i](k,l)+=dt*A[d][k][l]*feg[d][l][i];
     }
   }
 
@@ -506,6 +535,13 @@ namespace mhd
           
       for(unsigned int k=0;k<Nt;k++)
         F[k]-=dt*DIRK.ab[DIRK.method][DIRK.stage][l]*sum[k];
+
+      const double ddt=dt*DIRK.ab[DIRK.method][DIRK.stage][l];
+      F[1]+=gravity[0]*(*V[lStage])[0]*ddt;
+      F[2]+=gravity[1]*(*V[lStage])[0]*ddt;
+      F[3]+=gravity[2]*(*V[lStage])[0]*ddt;
+      F[7]+=ddt*(gravity[0]*(*V[lStage])[1]+gravity[1]*(*V[lStage])[2]+
+                 gravity[2]*(*V[lStage])[3]);
     }
   }
   
@@ -542,9 +578,6 @@ namespace mhd
       F[3]+=gravity[2]*Sd[0]*ddt;
       F[7]+=ddt*(gravity[0]*Sd[1]+gravity[1]*Sd[2]+gravity[2]*Sd[3]);
       
-      F[8]+= dcf*Sd[8];  // current density
-      F[9]+= dcf*Sd[9];
-      F[10]+=dcf*Sd[10];
     }
   }
  /* 

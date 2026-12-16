@@ -1,0 +1,35 @@
+subsection Mesh refinement
+  set Initial division = 2
+  set Initial refinement = 0
+  set Minimum level = 0
+  set Maximum level = 2
+  set aprox deg min = 1
+  set aprox deg max = 1
+end
+
+subsection Numerics
+  set Time integration = 6
+  set Checkpoint save period = 0
+  set Rosenbrock max timestep = 1e-5
+  set Rosenbrock boundary reference timestep = 0.01
+  set Rosenbrock relative tolerance = 1e-4
+  set Rosenbrock absolute tolerance = 1e-7
+  set Rosenbrock constraint tolerance = 1e-7
+end
+
+subsection Output
+  set Output frequency = 1
+end
+
+subsection Simulation
+  set Initial condition = 1
+  set Total time = 2e-5
+  set eta method = 0
+  set eta param 1 = 0.01
+  subsection BC
+    set x_min = 1
+    set x_max = 1
+    set y_min = 1
+    set y_max = 1
+  end
+end

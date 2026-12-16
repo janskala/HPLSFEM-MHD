@@ -67,9 +67,21 @@ namespace mhd
     prm.enter_subsection("Numerics");
     {
       prm.declare_entry("Time integration", "0",
-                         Patterns::Integer(0,5),
+                         Patterns::Integer(0,6),
                          "Time integration method: 0 - Crank-Nicolson, 1 - DIRK(1,2),"
-                         "2 - DIRK(2,2), 3 - DIRK(2,3), 4 - DIRK(3,3), 5 - DIRK(3,4)");
+                         "2 - DIRK(2,2), 3 - DIRK(2,3), 4 - DIRK(3,3), 5 - DIRK(3,4),"
+                         " 6 - restricted Rosenbrock-W2");
+      prm.declare_entry("Rosenbrock max timestep", "1e-3", Patterns::Double(0.0),
+                        "Maximum trial timestep for Rosenbrock-W2.");
+      prm.declare_entry("Rosenbrock boundary reference timestep", "1e-3",
+                        Patterns::Double(0.0),
+                        "Fixed reference timestep defining the weak boundary penalty rate.");
+      prm.declare_entry("Rosenbrock relative tolerance", "1e-4", Patterns::Double(0.0),
+                        "Relative step-doubling error tolerance.");
+      prm.declare_entry("Rosenbrock absolute tolerance", "1e-8", Patterns::Double(0.0),
+                        "Absolute step-doubling error tolerance.");
+      prm.declare_entry("Rosenbrock constraint tolerance", "1e-8", Patterns::Double(0.0),
+                        "Maximum algebraic residual norm during a trial.");
       prm.declare_entry("theta", "0.6",
                          Patterns::Double(0.0,1.0),
                          "Coeficient from theta scheme - sets implicit/explicit formulation.");
@@ -116,6 +128,10 @@ namespace mhd
         prm.declare_entry("U", "1.0", Patterns::Double(0,9e99), "Total energy.");
         prm.declare_entry("J", "1.0", Patterns::Double(0,9e99), "Current density.");
         prm.declare_entry("div B", "1.0", Patterns::Double(0,9e99), "Additional div B = 0 equation.");
+        prm.declare_entry("J eta boost", "1.0", Patterns::Double(1.0,9e99),
+                          "Current density weight is multiplied by up to this factor where |j|/rho is significant.");
+        prm.declare_entry("J eta reference", "1e-3", Patterns::Double(0,9e99),
+                          "|j|/rho at which the current density weight boost is fully applied (linear ramp from zero).");
       }
       prm.leave_subsection();
     }

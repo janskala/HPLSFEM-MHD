@@ -1,0 +1,24 @@
+subsection Mesh refinement
+  set Initial division = 1
+  set Initial refinement = 0
+  set Minimum level = 0
+  set Maximum level = 2
+  set aprox deg min = 1
+  set aprox deg max = 1
+end
+
+subsection Numerics
+  set Time integration = 2
+  set Number of linearizations = 1
+  set Linearization tolerance = 0
+  set Checkpoint save period = 0
+end
+
+subsection Output
+  set Output frequency = 100
+end
+
+subsection Simulation
+  set Initial condition = 3
+  set Total time = 1e-7
+end

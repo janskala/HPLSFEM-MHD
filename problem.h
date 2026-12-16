@@ -110,8 +110,10 @@ namespace mhd
     void project_init_cnd_vecpot();     // implemented in initcon.cc
     void corrections();
     void void_step();
+    void run_rosenbrock();
 
     MPI_Comm             mpi_communicator;
+    Params              &parameters;
     
     parallel::distributed::
       Triangulation<dim> triangulation;
@@ -157,7 +159,14 @@ namespace mhd
     std::map<CellId, CellAssemblyCache> cellAssemblyCache;
     bool cellAssemblyCacheValid = false;
     bool incrementalAssembly = false;
+    double jEtaBoost = 1.0;      // max boost of the J least-squares weight
+    double jEtaReference = 1e-5; // eta at which the boost saturates
     double incrementalAssemblyTolerance = 1e-8;
+    double rosenbrockMaxDt = 0.0;
+    double rosenbrockReferenceDt = 0.0;
+    double rosenbrockRelativeTolerance = 0.0;
+    double rosenbrockAbsoluteTolerance = 0.0;
+    double rosenbrockConstraintTolerance = 0.0;
     unsigned int lastReusedCellContributions = 0;
     unsigned int lastAssembledCellContributions = 0;
     unsigned int reusedCellContributionsThisStep = 0;
