@@ -119,6 +119,10 @@ namespace mhd
           pars.prm.get_bool("Incremental assembly");
       incrementalAssemblyTolerance =
           pars.prm.get_double("Incremental assembly tolerance");
+      pars.prm.enter_subsection("LS weights");
+      jEtaBoost = pars.prm.get_double("J eta boost");
+      jEtaReference = pars.prm.get_double("J eta reference");
+      pars.prm.leave_subsection();
       checkpointSavePeriod =
           pars.prm.get_double("Checkpoint save period");
       startStateFile =
@@ -583,7 +587,6 @@ namespace mhd
           fe_values.get_function_gradients(DIRK[i], *(pVecTen[2 + i]));
         }
 
-        mhdeq->setThetaMethod();
         mhdeq->useNRLinearization(cell_uses_newton);
         std::array<double, Ne> weighted_rhs_terms;
         for (unsigned int q_point = 0; q_point < n_q_points; ++q_point)
@@ -595,17 +598,30 @@ namespace mhd
           mhdeq->setFEvals(fe_values, q_point);
           mhdeq->calucate_matrix_rhs(operator_matrixes, cell_rhs_lin);
 
+          // Stiffen the j = curl B rows where |j|/rho is significant (frozen
+          // at the old time level, so this does not feed back).
+          std::array<double, Ne> qp_weights;
+          std::copy(weights, weights + Ne, qp_weights.begin());
+          if (jEtaBoost > 1.0 && jEtaReference > 0.0)
+          {
+            const double boost =
+                1.0 + (jEtaBoost - 1.0) *
+                          std::min(1.0, mhdeq->getJOverRho() / jEtaReference);
+            for (unsigned int m = 8; m <= 10; ++m)
+              qp_weights[m] *= boost;
+          }
+
           const double weighted_JxW = fe_values.JxW(q_point) * w_e;
           for (unsigned int m = 0; m < Ne; ++m)
             weighted_rhs_terms[m] =
-                cell_rhs_lin(m) * weights[m] * weighted_JxW;
+                cell_rhs_lin(m) * qp_weights[m] * weighted_JxW;
 
           for (unsigned int i = 0; i < dofs_per_cell; ++i)
           {
             const unsigned int ci = comp[i];
             for (unsigned int m = 0; m < Ne; ++m)
               weighted_operator_values[i][m] =
-                  operator_matrixes[i](m, ci) * weights[m];
+                  operator_matrixes[i](m, ci) * qp_weights[m];
           }
 
           for (unsigned int i = 0; i < dofs_per_cell; i++)
@@ -819,23 +835,18 @@ namespace mhd
     unsigned int iter /*,linReset*/;
     //     double lastErr,err;
     // bool overflow=false;
-    double sz[dim], maxSiz = 0.0;
+    double sz[dim];
     std::vector<unsigned int> rep(dim);
 
     pcout << "Initial mesh refinement..." << std::endl;
     for (unsigned int i = 0; i < dim; i++)
-    {
       sz[i] = std::fabs(boxP1[i] - boxP2[i]);
-      if (sz[i] > maxSiz)
-        maxSiz = sz[i];
-    }
-    // initial refinement of the box is non-homogenous in order to have cube cells (if possible)
+
+    const double minSiz = *std::min_element(sz, sz + dim);
+    // Match subdivisions to the shortest box dimension for near-cubic cells.
     for (unsigned int i = 0; i < dim; i++)
-    {
-      rep[i] = (unsigned int)(4 * sz[i] / maxSiz + 0.5);
-      if (rep[i] == 0)
-        rep[i] = 1;
-    }
+      rep[i] = std::max(
+          1u, static_cast<unsigned int>(sz[i] / minSiz + 0.5));
 
     GridGenerator::subdivided_hyper_rectangle(triangulation, rep, boxP1, boxP2, true); // set box and colorize boundaries
     bool resume = false;
@@ -1064,19 +1075,23 @@ namespace mhd
   template <int dim>
   void MHDProblem<dim>::DIRKmethod(unsigned int &iter, unsigned int &sitr)
   {
+    const double step_time = current_time;
     mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
+    lastLinearizationUpdate = 0.0;
     reusedCellContributionsThisStep = 0;
     assembledCellContributionsThisStep = 0;
     for (int i = 0; i < mhdeq->DIRK.maxStage; i++)
     {
-      // pcout<<"DIRK stage: "<<i<<"\n";
       mhdeq->setDIRKStage(i);
+      current_time = step_time + mhdeq->DIRK.tau[mhdeq->DIRK.method][i] *
+                                     mhdeq->getDt();
       bool first_iteration_in_stage = true;
+      unsigned int stage_iter = 0;
+      double stage_update = 0.0;
       for (;;)
       { // linearization
-        // pcout<<"lin. step: "<<iter<<"\n";
         assemble_system(first_iteration_in_stage,
                         incrementalAssembly && !first_iteration_in_stage);
         first_iteration_in_stage = false;
@@ -1085,8 +1100,11 @@ namespace mhd
         residue = lin_solution;
         residue -= distributed_solution;
         double err = residue.linfty_norm(); // norm_sqr();
-        lastLinearizationUpdate = err;
+        AssertThrow(std::isfinite(err),
+                    ExcMessage("Non-finite DIRK linearization update."));
+        stage_update = err;
         iter++;
+        ++stage_iter;
         if (err < linPrec)
         {
           if (incrementalAssembly && incrementalAssemblyTolerance > 0.0 &&
@@ -1099,11 +1117,14 @@ namespace mhd
             residue = lin_solution;
             residue -= distributed_solution;
             err = residue.linfty_norm();
-            lastLinearizationUpdate = err;
+            AssertThrow(std::isfinite(err),
+                        ExcMessage("Non-finite DIRK linearization update."));
+            stage_update = err;
             ++iter;
+            ++stage_iter;
             if (err >= linPrec)
             {
-              if (iter >= linmaxIt)
+              if (stage_iter >= linmaxIt)
                 break;
               solution.swap(lin_solution);
               continue;
@@ -1111,19 +1132,33 @@ namespace mhd
           }
           break; // linfty_norm  || (sitr - lastSitr) < 3
         }
-        if (iter >= linmaxIt)
+        if (stage_iter >= linmaxIt)
           break;
         solution.swap(lin_solution);
       }
+      lastLinearizationUpdate = std::max(lastLinearizationUpdate, stage_update);
+      if (stage_update >= linPrec)
+        pcout << "WARN: DIRK stage " << i + 1
+              << " reached the linearization limit with update "
+              << stage_update << std::endl;
       DIRK[i] = solution;
+      lin_solution = solution;
     }
-    //     output_results(1);
-    //     pcout<<iter<<" lin it, DIRK end stage: "<<mhdeq->DIRK.maxStage<<"\n";
-    mhdeq->setDIRKStage(mhdeq->DIRK.maxStage);
-    assemble_system(true);
-    sitr += solve();
-    corrections();
-    //     output_results(2);
+    bool stiffly_accurate = true;
+    const int stages = mhdeq->DIRK.maxStage;
+    for (int i = 0; i < stages; ++i)
+      if (mhdeq->DIRK.ab[mhdeq->DIRK.method][stages][i] !=
+          mhdeq->DIRK.ab[mhdeq->DIRK.method][stages-1][i])
+        stiffly_accurate = false;
+    if (!stiffly_accurate)
+    {
+      current_time = step_time + mhdeq->getDt();
+      mhdeq->setDIRKStage(stages);
+      assemble_system(true);
+      sitr += solve();
+      corrections();
+    }
+    current_time = step_time;
   }
 
   template <int dim>

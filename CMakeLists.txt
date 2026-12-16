@@ -56,3 +56,24 @@ ENDIF()
 DEAL_II_INITIALIZE_CACHED_VARIABLES()
 PROJECT(${TARGET})
 DEAL_II_INVOKE_AUTOPILOT()
+
+OPTION(HPLSFEM_BUILD_TESTS "Build focused regression tests" OFF)
+IF(HPLSFEM_BUILD_TESTS)
+  ENABLE_TESTING()
+  ADD_EXECUTABLE(dirk_test
+    tests/dirk.cc equations.cc jacobi.cc params.cc resistivity.cc)
+  TARGET_INCLUDE_DIRECTORIES(dirk_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(dirk_test)
+  ADD_EXECUTABLE(resistivity_cap_test tests/resistivity_cap.cc resistivity.cc)
+  TARGET_INCLUDE_DIRECTORIES(resistivity_cap_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(resistivity_cap_test)
+  ADD_TEST(NAME dirk COMMAND dirk_test "${CMAKE_CURRENT_SOURCE_DIR}/params.prm")
+  ADD_TEST(NAME resistivity_cap COMMAND resistivity_cap_test)
+  FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dirk-smoke/results")
+  ADD_TEST(NAME dirk_stages
+    COMMAND "${CMAKE_COMMAND}"
+      "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+      "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.prm"
+      "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/dirk-smoke"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.cmake")
+ENDIF()

@@ -116,6 +116,10 @@ namespace mhd
         prm.declare_entry("U", "1.0", Patterns::Double(0,9e99), "Total energy.");
         prm.declare_entry("J", "1.0", Patterns::Double(0,9e99), "Current density.");
         prm.declare_entry("div B", "1.0", Patterns::Double(0,9e99), "Additional div B = 0 equation.");
+        prm.declare_entry("J eta boost", "1.0", Patterns::Double(1.0,9e99),
+                          "Current density weight is multiplied by up to this factor where |j|/rho is significant.");
+        prm.declare_entry("J eta reference", "1e-3", Patterns::Double(0,9e99),
+                          "|j|/rho at which the current density weight boost is fully applied (linear ramp from zero).");
       }
       prm.leave_subsection();
     }
