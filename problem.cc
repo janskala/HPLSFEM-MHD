@@ -5,6 +5,8 @@
 #include <limits>
 #include <fstream>
 #include <filesystem>
+#include <cstdlib>
+#include <iomanip>
 
 #include "problem.h"
 
@@ -914,6 +916,22 @@ namespace mhd
             ? (std::floor(time / checkpointSavePeriod) + 1.0) *
                   checkpointSavePeriod
             : std::numeric_limits<double>::infinity();
+#ifdef USE_TIMER
+    const bool scaling_timing = std::getenv("HPLSFEM_SCALING_TIMING") != nullptr;
+    std::map<std::string, double> timing_start;
+    double integration_start = 0.0, refinement_time = 0.0;
+    unsigned int integration_steps = 0, integration_outputs = 0, refinements = 0;
+    types::global_cell_index initial_cells = 0;
+    types::global_dof_index initial_dofs = 0;
+    if (scaling_timing)
+    {
+      initial_cells = triangulation.n_global_active_cells();
+      initial_dofs = dof_handler.n_dofs();
+      timing_start = computing_timer.get_summary_data(TimerOutput::total_wall_time);
+      MPI_Barrier(mpi_communicator);
+      integration_start = MPI_Wtime();
+    }
+#endif
     for (; time < totalTime;)
     {
       if (time_step % 10 == 0)
@@ -983,17 +1001,35 @@ namespace mhd
         pcout << output_counter << ". output" << std::endl;
         // setShockSmoothCoef(); // set refinement coeficients
         output_results(output_counter++, time);
+#ifdef USE_TIMER
+        if (scaling_timing)
+          ++integration_outputs;
+#endif
       }
 
       time_step++;
+#ifdef USE_TIMER
+      if (scaling_timing)
+        ++integration_steps;
+#endif
       time += mhdeq->getDt();
       current_time = time;
       mhdeq->setNewDt();
 
       if (time_step % 5 == 0)
       {
+#ifdef USE_TIMER
+        const double refinement_start = scaling_timing ? MPI_Wtime() : 0.0;
+#endif
         setShockSmoothCoef(); // set refinement coeficients
         refine_grid_rule();
+#ifdef USE_TIMER
+        if (scaling_timing)
+        {
+          refinement_time += MPI_Wtime() - refinement_start;
+          ++refinements;
+        }
+#endif
         void_step(); // clean div B
         corrections();
         /*distributed_solution=solution;
@@ -1021,6 +1057,47 @@ namespace mhd
         while (time >= next_checkpoint_time);
       }
     }
+#ifdef USE_TIMER
+    if (scaling_timing)
+    {
+      const double integration_time = MPI_Wtime() - integration_start;
+      const auto timing_end =
+          computing_timer.get_summary_data(TimerOutput::total_wall_time);
+      const auto elapsed = [&](const std::string &name) {
+        const auto start = timing_start.find(name);
+        const auto end = timing_end.find(name);
+        return (end == timing_end.end() ? 0.0 : end->second) -
+               (start == timing_start.end() ? 0.0 : start->second);
+      };
+      const double max_integration =
+          Utilities::MPI::max(integration_time, mpi_communicator);
+      const double max_assembly =
+          Utilities::MPI::max(elapsed("assembly"), mpi_communicator);
+      const double max_solve =
+          Utilities::MPI::max(elapsed("solve"), mpi_communicator);
+      const double max_refinement =
+          Utilities::MPI::max(refinement_time, mpi_communicator);
+      const double max_output =
+          Utilities::MPI::max(elapsed("output"), mpi_communicator);
+      pcout << std::setprecision(17)
+            << "SCALING_TIMING"
+            << " integration=" << max_integration
+            << " assembly=" << max_assembly
+            << " solver=" << max_solve
+            << " refinement=" << max_refinement
+            << " output=" << max_output
+            << " steps=" << integration_steps
+            << " outputs=" << integration_outputs
+            << " refinements=" << refinements
+            << " h5=" << (outputFmt == 1)
+            << " initial_output=" << !resume
+            << " initial_cells=" << initial_cells
+            << " initial_dofs=" << initial_dofs
+            << " final_cells=" << triangulation.n_global_active_cells()
+            << " final_dofs=" << dof_handler.n_dofs()
+            << " final_time=" << time << std::endl;
+    }
+#endif
   }
 
   template <int dim>

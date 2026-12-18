@@ -1,0 +1,32 @@
+subsection Mesh refinement
+  set Initial division = 6
+  set Initial refinement = 0
+  set Minimum level = 5
+  set Maximum level = 7
+  set Refining gradient = 0.00005
+  set Coarsing gradient = 0
+  set aprox deg min = 1
+end
+
+subsection Numerics
+  set CFL = 0.02
+  set Number of linearizations = 1
+  set Checkpoint save period = 0
+end
+
+subsection Output
+  set Output format = h5
+  set Output frequency = 0.001
+end
+
+subsection Simulation
+  set Initial condition = 1
+  set Total time = 0.0125
+
+  subsection Box
+    set x_min = -2
+    set x_max = 2
+    set y_min = -2
+    set y_max = 2
+  end
+end

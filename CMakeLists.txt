@@ -76,4 +76,11 @@ IF(HPLSFEM_BUILD_TESTS)
       "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.prm"
       "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/dirk-smoke"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.cmake")
+  FIND_PACKAGE(PythonInterp 3.7 QUIET)
+  IF(PYTHONINTERP_FOUND)
+    ADD_TEST(NAME mpi_scaling
+      COMMAND "${CMAKE_COMMAND}" -E env
+        "HPLSFEM_TEST_PROGRAM=$<TARGET_FILE:${TARGET}>"
+        "${PYTHON_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scaling.py")
+  ENDIF()
 ENDIF()
