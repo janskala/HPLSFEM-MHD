@@ -11,6 +11,36 @@ current and divergence constraints during their final projection.
 To run the DIRK regression test, configure with `-DHPLSFEM_BUILD_TESTS=ON`,
 build the project, and run `ctest --output-on-failure -R dirk`.
 
+## Dependency compatibility
+
+The application has also been built with deal.II 9.8.0 and Trilinos 17.3.0
+using deal.II's Tpetra backend. Trilinos 17 no longer provides Epetra,
+AztecOO or ML. Use a deal.II installation configured with MPI, p4est,
+parallel HDF5, zlib, and Trilinos Tpetra, Ifpack2 and MueLu. Enable
+`DEAL_II_WITH_ZLIB` to retain compressed HDF5 output. Configure the
+application with that installation, for example:
+
+```sh
+CC=mpicc CXX=mpicxx cmake -S . -B build-modern -DDEAL_II_DIR=/path/to/dealii \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
+  -DHPLSFEM_BUILD_TESTS=ON
+cmake --build build-modern -j
+ctest --test-dir build-modern --output-on-failure
+```
+
+Use MPI compiler wrappers from the same installation as deal.II, Trilinos,
+HDF5, p4est and the MPI launcher; ensure its libraries are visible at runtime.
+A side-by-side cluster build used Open MPI 5.0.11, UCX 1.23.0, HDF5 2.3.0 and p4est
+2.8.8. Its C/C++ compiler was GCC 14.2; Open MPI's Fortran bindings used
+GFortran 8.3, so that mixed toolchain should be validated on other systems.
+For HDF5 2.3 with CMake 3.31's FindHDF5, the deal.II configuration needed
+`HDF5_ENABLE_PARALLEL=ON` after independently verifying parallel HDF5 support.
+
+The side-by-side build passed small 2D and 3D theta/DIRK comparisons through
+refinement, and 2D modern and legacy checkpoint restart comparisons. The
+InfiniBand transport was checked across mlx4 and mlx5 nodes. These tests do
+not replace production validation or a representative 64-rank scaling run.
+
 ## MPI strong scaling
 
 Build a release executable, then run, for example:
@@ -32,7 +62,8 @@ directory; use an absolute path for a shared input checkpoint.
 
 The parameter file must select `Output format = h5` and run long enough for
 at least one integration-time output and one refinement (scheduled every five
-steps). The runner rejects runs without these events or HDF5 files. It keeps
+steps). The runner rejects runs without these events or HDF5 files, or with
+missing or non-finite per-step diagnostics. It keeps
 each log, HDF5 output and parameter file, and writes `summary.csv`. Repeats
 are summarized by the median of each timing; speedup is the one-rank median
 integration time divided by the rank's median, and efficiency is speedup
@@ -58,6 +89,7 @@ one- and two-rank regression, if Python 3.7 or newer is available.
 On the Slurm cluster, `sbatch tests/scaling-sbatch.sh` runs the larger
 `tests/scaling-large.prm` example through 64 ranks with three repeats. The
 script requests three nodes and assumes at least 24 physical cores per node;
+it uses Open MPI 5 from the submission environment and TCP between nodes.
 MPI ranks are distributed round-robin and bound to cores. Override the
 partition with `sbatch --partition=...` if necessary. Set `SCALING_OUTPUT`,
 `SCALING_PROGRAM`, `SCALING_PARAMETERS`, or `SCALING_REPEATS` in the

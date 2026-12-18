@@ -6,6 +6,7 @@ import csv
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import statistics
 import subprocess
@@ -15,6 +16,19 @@ import sys
 TIMES = ("integration", "assembly", "solver", "refinement", "output")
 COUNTS = ("steps", "outputs", "refinements", "h5", "initial_output", "initial_cells",
           "initial_dofs", "final_cells", "final_dofs")
+STEP_DIAGNOSTICS = re.compile(
+    r"^l\. it\.:.*?\bdt=(\S+)\s+vmax=(\S+)\s+Etamax=(\S+)\s+lin update=(\S+)",
+    re.MULTILINE)
+
+
+def validate_step_diagnostics(log, expected_steps):
+    diagnostics = STEP_DIAGNOSTICS.findall(log)
+    if len(diagnostics) != expected_steps:
+        raise ValueError(f"expected {expected_steps} step diagnostics, found {len(diagnostics)}")
+    for fields in diagnostics:
+        values = [float(field) for field in fields]
+        if not all(math.isfinite(value) for value in values) or values[0] <= 0:
+            raise ValueError("non-finite or invalid step diagnostic")
 
 
 def parse_timing(log):
@@ -79,7 +93,9 @@ def main():
             if completed.returncode:
                 raise RuntimeError(f"MPI run failed ({completed.returncode}); see {log_path}")
             try:
-                sample = parse_timing(log_path.read_text())
+                log = log_path.read_text()
+                sample = parse_timing(log)
+                validate_step_diagnostics(log, sample["steps"])
             except (KeyError, ValueError) as exc:
                 raise RuntimeError(f"Invalid benchmark run: {exc}; see {log_path}") from exc
             h5_files = list((run_dir / "results").glob("*.h5"))

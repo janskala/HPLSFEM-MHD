@@ -799,8 +799,8 @@ namespace mhd
     case 3:
       try
       {
-        TrilinosWrappers::SolverGMRES::AdditionalData gmres_data;
-        TrilinosWrappers::SolverGMRES solver(solver_control, gmres_data);
+        LA::SolverGMRES::AdditionalData gmres_data;
+        LA::SolverGMRES solver(solver_control, gmres_data);
         TrilinosWrappers::PreconditionILU preconditioner;
         TrilinosWrappers::PreconditionILU::AdditionalData ilu_data;
         preconditioner.initialize(system_matrix, ilu_data);
@@ -822,6 +822,9 @@ namespace mhd
       throw std::runtime_error("Unknown solverMethod encountered");
     }
 
+    AssertThrow(std::isfinite(distributed_solution.l2_norm()) &&
+                    std::isfinite(solver_control.last_value()),
+                ExcMessage("Linear solver produced a non-finite result."));
     constraints.distribute(distributed_solution);
 
     solution = distributed_solution;
@@ -1248,6 +1251,34 @@ namespace mhd
       mhdeq->setDIRKStage(0);
     mhdeq->resetDtEstimate();
     assemble_system(true);
+    // At dt=0, unconstrained current-density rows can be identically zero.
+    // Preserve their transferred values instead of passing a singular
+    // diagonal to the Jacobi preconditioner.
+    {
+      std::vector<types::global_dof_index> zero_rows;
+      unsigned int invalid_row = 0;
+      for (const auto i : locally_owned_dofs)
+        if (system_matrix.diag_element(i) == 0.0)
+        {
+          zero_rows.push_back(i);
+          invalid_row |= system_rhs[i] != 0.0;
+          for (auto entry = system_matrix.begin(i);
+               entry != system_matrix.end(i); ++entry)
+            invalid_row |= entry->value() != 0.0;
+        }
+      AssertThrow(Utilities::MPI::max(invalid_row, mpi_communicator) == 0,
+                  ExcMessage("Zero diagonal in a nonzero cleaning-system row."));
+      if (Utilities::MPI::sum(zero_rows.size(), mpi_communicator) != 0)
+      {
+        for (const auto i : zero_rows)
+        {
+          system_matrix.set(i, i, 1.0);
+          system_rhs[i] = distributed_solution[i];
+        }
+        system_matrix.compress(VectorOperation::insert);
+        system_rhs.compress(VectorOperation::insert);
+      }
+    }
     solve();
     // mhdeq->checkOverflow(distributed_solution,old_solution);
     solution = distributed_solution;

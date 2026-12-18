@@ -8,7 +8,6 @@
 #SBATCH --output=scaling-%j.log
 
 set -euo pipefail
-module load openmpi
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
@@ -20,6 +19,6 @@ python3 tests/scaling.py \
   --output "${SCALING_OUTPUT:-scaling-results-$SLURM_JOB_ID}" \
   --max-ranks 64 --repeats "${SCALING_REPEATS:-3}" \
   --mpiexec-arg=--mca --mpiexec-arg=pml --mpiexec-arg=ob1 \
-  --mpiexec-arg=--mca --mpiexec-arg=btl --mpiexec-arg=self,vader,tcp \
+  --mpiexec-arg=--mca --mpiexec-arg=btl --mpiexec-arg=self,sm,tcp \
   --mpiexec-arg=--map-by --mpiexec-arg=node \
   --mpiexec-arg=--bind-to --mpiexec-arg=core

@@ -10,6 +10,15 @@ import scaling
 
 
 class ScalingTest(unittest.TestCase):
+    def test_rejects_nonfinite_step_after_refinement(self):
+        finite = "l. it.: 1 s. it.:43 dt=0.003 vmax=2 Etamax=0.001 lin update=0.04"
+        invalid = "l. it.: 1 s. it.:0 dt=0.625 vmax=0 Etamax=0.001 lin update=-inf"
+        scaling.validate_step_diagnostics(finite, 1)
+        with self.assertRaises(ValueError):
+            scaling.validate_step_diagnostics(finite + "\n" + invalid, 2)
+        with self.assertRaises(ValueError):
+            scaling.validate_step_diagnostics(finite, 2)
+
     def test_requires_output_and_refinement(self):
         line = ("SCALING_TIMING integration=2 assembly=1 solver=0.5 refinement=0.2 "
                 "output=0.1 steps=5 outputs=1 refinements=1 h5=1 initial_output=1 "
@@ -49,6 +58,8 @@ class ScalingTest(unittest.TestCase):
                 self.assertAlmostEqual(float(row["efficiency"]),
                                        float(row["speedup"]) / rank)
                 self.assertEqual(int(row["steps"]), int(rows[0]["steps"]))
+                self.assertGreaterEqual(float(row["final_time"]), 0.1)
+                self.assertLess(float(row["final_time"]), 0.11)
 
 
 if __name__ == "__main__":
