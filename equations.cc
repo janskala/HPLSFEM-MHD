@@ -313,7 +313,6 @@ namespace mhd
       S0[7]=buf+pc;
     }
     ETA = getEta(S0);
-    JOR = std::sqrt(S0[8]*S0[8]+S0[9]*S0[9]+S0[10]*S0[10])/S0[0];
     
     Vector<double>& Sl=*V[1]; // State vector from lin. it.
     if (Sl[0]<rhc){

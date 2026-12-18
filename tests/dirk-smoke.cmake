@@ -8,7 +8,9 @@ execute_process(
 if(NOT result STREQUAL "0")
   message(FATAL_ERROR "DIRK smoke test failed (${result}):\n${output}\n${error}")
 endif()
-if(NOT output MATCHES "WARN: DIRK stage 2 reached the linearization limit" OR
-   NOT output MATCHES "l\\. it\\.: 2")
+if(NOT output MATCHES "l\\. it\\.: 2")
   message(FATAL_ERROR "DIRK did not perform both limited stages:\n${output}")
+endif()
+if(output MATCHES "WARN: DIRK stage")
+  message(FATAL_ERROR "Unexpected DIRK stage warning:\n${output}")
 endif()

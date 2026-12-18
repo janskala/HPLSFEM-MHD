@@ -92,8 +92,6 @@ namespace mhd
     void setDt(double);
     double getVmax();
     double getEta();
-    double getJOverRho() const { return JOR; }
-    double JOR = 0.0;
     double getEtaMax();
     double getEta(const Vector<double>& V)
     {

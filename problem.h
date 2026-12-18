@@ -157,8 +157,6 @@ namespace mhd
     std::map<CellId, CellAssemblyCache> cellAssemblyCache;
     bool cellAssemblyCacheValid = false;
     bool incrementalAssembly = false;
-    double jEtaBoost = 1.0;      // max boost of the J least-squares weight
-    double jEtaReference = 1e-5; // eta at which the boost saturates
     double incrementalAssemblyTolerance = 1e-8;
     unsigned int lastReusedCellContributions = 0;
     unsigned int lastAssembledCellContributions = 0;

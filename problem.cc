@@ -121,10 +121,6 @@ namespace mhd
           pars.prm.get_bool("Incremental assembly");
       incrementalAssemblyTolerance =
           pars.prm.get_double("Incremental assembly tolerance");
-      pars.prm.enter_subsection("LS weights");
-      jEtaBoost = pars.prm.get_double("J eta boost");
-      jEtaReference = pars.prm.get_double("J eta reference");
-      pars.prm.leave_subsection();
       checkpointSavePeriod =
           pars.prm.get_double("Checkpoint save period");
       startStateFile =
@@ -600,30 +596,17 @@ namespace mhd
           mhdeq->setFEvals(fe_values, q_point);
           mhdeq->calucate_matrix_rhs(operator_matrixes, cell_rhs_lin);
 
-          // Stiffen the j = curl B rows where |j|/rho is significant (frozen
-          // at the old time level, so this does not feed back).
-          std::array<double, Ne> qp_weights;
-          std::copy(weights, weights + Ne, qp_weights.begin());
-          if (jEtaBoost > 1.0 && jEtaReference > 0.0)
-          {
-            const double boost =
-                1.0 + (jEtaBoost - 1.0) *
-                          std::min(1.0, mhdeq->getJOverRho() / jEtaReference);
-            for (unsigned int m = 8; m <= 10; ++m)
-              qp_weights[m] *= boost;
-          }
-
           const double weighted_JxW = fe_values.JxW(q_point) * w_e;
           for (unsigned int m = 0; m < Ne; ++m)
             weighted_rhs_terms[m] =
-                cell_rhs_lin(m) * qp_weights[m] * weighted_JxW;
+                cell_rhs_lin(m) * weights[m] * weighted_JxW;
 
           for (unsigned int i = 0; i < dofs_per_cell; ++i)
           {
             const unsigned int ci = comp[i];
             for (unsigned int m = 0; m < Ne; ++m)
               weighted_operator_values[i][m] =
-                  operator_matrixes[i](m, ci) * qp_weights[m];
+                  operator_matrixes[i](m, ci) * weights[m];
           }
 
           for (unsigned int i = 0; i < dofs_per_cell; i++)
@@ -1217,10 +1200,6 @@ namespace mhd
         solution.swap(lin_solution);
       }
       lastLinearizationUpdate = std::max(lastLinearizationUpdate, stage_update);
-      if (stage_update >= linPrec)
-        pcout << "WARN: DIRK stage " << i + 1
-              << " reached the linearization limit with update "
-              << stage_update << std::endl;
       DIRK[i] = solution;
       lin_solution = solution;
     }
