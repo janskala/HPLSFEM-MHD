@@ -1,7 +1,6 @@
 #ifndef _PROBLEM_
 #define _PROBLEM_
 
-#define USE_TIMER
 #ifdef USE_TIMER
 #include <deal.II/base/timer.h>
 #endif
@@ -91,8 +90,7 @@ namespace mhd
   private:
     void setup_parameters(Params&);
     void setup_system();
-    void assemble_system(bool estimate_dt = false,
-                         bool reuse_cell_contributions = false);
+    void assemble_system(bool estimate_dt = false);
     void save_state(const double time,
                     const unsigned int time_step,
                     const unsigned int output_counter);
@@ -147,21 +145,17 @@ namespace mhd
     LA::MPI::Vector       system_rhs;
     LA::MPI::Vector       residue;
     LA::MPI::Vector       distributed_solution; // for solver
-    struct CellAssemblyCache
+    static constexpr double surrogateRatio = 16.0;
+    double surrogateMinDiameter = 0.0;
+    int surrogateIteration = -1;
+    bool surrogateEnabled = false;
+    struct SurrogateCell
     {
-      std::vector<types::global_dof_index> dof_indices;
-      std::vector<double> state;
       FullMatrix<double> matrix;
       Vector<double> rhs;
+      bool prepared = false;
     };
-    std::map<CellId, CellAssemblyCache> cellAssemblyCache;
-    bool cellAssemblyCacheValid = false;
-    bool incrementalAssembly = false;
-    double incrementalAssemblyTolerance = 1e-8;
-    unsigned int lastReusedCellContributions = 0;
-    unsigned int lastAssembledCellContributions = 0;
-    unsigned int reusedCellContributionsThisStep = 0;
-    unsigned int assembledCellContributionsThisStep = 0;
+    std::map<CellId, SurrogateCell> surrogateCache;
 //     LA::MPI::Vector       eta,eta_dist;
     Vector<float>         shockIndicator;
     //BlockVector<float>   shockWeights;

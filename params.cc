@@ -92,12 +92,15 @@ namespace mhd
                          Patterns::Integer(0,100),
                          "From this refinement level Newton-Rapson linearization is used."
                          "Otherwise, a simple linearization method is used.");
+      prm.declare_entry("Large cell surrogate", "true",
+                         Patterns::Bool(),
+                         "Use the 16x diagonal surrogate for later nonlinear iterations.");
       prm.declare_entry("Incremental assembly", "false",
                          Patterns::Bool(),
-                         "Reuse cell contributions with sufficiently small state changes between linearizations.");
+                         "Deprecated; incremental assembly is available on its separate branch.");
       prm.declare_entry("Incremental assembly tolerance", "1e-8",
                          Patterns::Double(0.0),
-                         "Relative cell-state change below which cached contributions may be reused.");
+                         "Deprecated incremental-assembly setting.");
       prm.declare_entry("Checkpoint save period", "10.0",
                          Patterns::Double(0.0),
                          "Simulation time period between native state checkpoints. Zero disables automatic saving.");

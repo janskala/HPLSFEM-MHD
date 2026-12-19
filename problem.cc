@@ -7,8 +7,10 @@
 #include <filesystem>
 #include <cstdlib>
 #include <iomanip>
+#include <cerrno>
 
 #include "problem.h"
+#include "surrogate.h"
 
 namespace mhd
 {
@@ -28,6 +30,10 @@ namespace mhd
                                                               TimerOutput::wall_times)
 #endif
   {
+#ifndef USE_TIMER
+    AssertThrow(std::getenv("HPLSFEM_SCALING_TIMING") == nullptr,
+                ExcMessage("Scaling timing requires a build with HPLSFEM_ENABLE_TIMERS=ON."));
+#endif
     setup_parameters(pars);
   }
   /*
@@ -117,18 +123,21 @@ namespace mhd
       linmaxIt = pars.prm.get_integer("Number of linearizations");
       linPrec = pars.prm.get_double("Linearization tolerance");
       linLevel = pars.prm.get_integer("Simple level");
-      incrementalAssembly =
-          pars.prm.get_bool("Incremental assembly");
-      incrementalAssemblyTolerance =
-          pars.prm.get_double("Incremental assembly tolerance");
+      AssertThrow(!pars.prm.get_bool("Incremental assembly"),
+                  ExcMessage("Incremental assembly is available on the "
+                             "experimental/incremental-assembly branch."));
       checkpointSavePeriod =
           pars.prm.get_double("Checkpoint save period");
       startStateFile =
           pars.prm.get("Start state");
       gausIntOrd = pars.prm.get_integer("Gauss int ord");
       intMethod = pars.prm.get_integer("Time integration");
+      surrogateEnabled = pars.prm.get_bool("Large cell surrogate");
     }
     pars.prm.leave_subsection();
+    if (surrogateEnabled)
+      pcout << "Large cell surrogate: diagonal, h/h_min >= 16; "
+               "work weight 1000, default constraint weight 250." << std::endl;
     pars.prm.enter_subsection("Mesh refinement");
     {
       meshMinLev = pars.prm.get_integer("Minimum level");
@@ -255,9 +264,6 @@ namespace mhd
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "setup");
 #endif
-    cellAssemblyCache.clear();
-    cellAssemblyCacheValid = false;
-
     dof_handler.distribute_dofs(fe);
     locally_owned_dofs = dof_handler.locally_owned_dofs();
     DoFTools::extract_locally_relevant_dofs(dof_handler,
@@ -346,12 +352,8 @@ namespace mhd
   bool MHDProblem<dim>::load_state()
   {
     const std::string metadata = startStateFile + ".metadata";
-    if (!std::filesystem::exists(metadata))
-    {
-      pcout << "Start state checkpoint not found: " << startStateFile
-            << ". Starting from time zero." << std::endl;
-      return false;
-    }
+    AssertThrow(std::filesystem::exists(metadata),
+                ExcMessage("Start state checkpoint not found: " + startStateFile));
 
     double time = 0.0;
     double dt = 1e-6;
@@ -409,9 +411,7 @@ namespace mhd
   }
 
   template <int dim>
-  void MHDProblem<dim>::assemble_system(
-      const bool estimate_dt,
-      const bool reuse_cell_contributions)
+  void MHDProblem<dim>::assemble_system(const bool estimate_dt)
   {
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "assembly");
@@ -495,24 +495,15 @@ namespace mhd
     std::vector<Vector<double>> face_state_values(n_f_q_points,
                                                    Vector<double>(Nv));
     std::vector<unsigned int> comp(dofs_per_cell);
+    std::vector<std::array<double, Ne>> selected_operator_values(
+        dofs_per_cell);
     std::vector<std::array<double, Ne>> weighted_operator_values(
         dofs_per_cell);
     for (unsigned int i = 0; i < dofs_per_cell; ++i)
       comp[i] = fe.system_to_component_index(i).first;
 
-    const bool reuse_cached_contributions =
-        incrementalAssembly && reuse_cell_contributions &&
-        cellAssemblyCacheValid;
-    if (!reuse_cached_contributions)
-    {
-      system_matrix = 0.0;
-      system_rhs = 0.0;
-      cellAssemblyCache.clear();
-      cellAssemblyCacheValid = false;
-    }
-
-    unsigned int locally_reused_cells = 0;
-    unsigned int locally_assembled_cells = 0;
+    system_matrix = 0.0;
+    system_rhs = 0.0;
 
     // Now we can begin with the loop over all cells:
     typename DoFHandler<dim>::active_cell_iterator cell = dof_handler.begin_active(),
@@ -522,47 +513,28 @@ namespace mhd
       if (cell->is_locally_owned())
       {
         cell->get_dof_indices(local_dof_indices);
-        CellAssemblyCache *cached_cell = nullptr;
-        if (reuse_cached_contributions)
+        const bool eligible = surrogateIteration >= 0 &&
+            cell->diameter() + 1e-12 * surrogateMinDiameter >=
+                surrogateRatio * surrogateMinDiameter && !cell->at_boundary();
+        if (eligible && surrogateIteration > 0)
         {
-          const auto cache_entry = cellAssemblyCache.find(cell->id());
-          AssertThrow(cache_entry != cellAssemblyCache.end(),
-                      ExcMessage("Missing cached contribution for active cell."));
-          cached_cell = &cache_entry->second;
-          AssertThrow(cached_cell->dof_indices == local_dof_indices &&
-                          cached_cell->state.size() == local_dof_indices.size(),
-                      ExcMessage("Cached cell assembly data no longer matches the mesh."));
-
-          double max_state_change = 0.0;
-          double max_state_scale = 1.0;
-          bool state_is_finite = true;
-          for (unsigned int i = 0; i < local_dof_indices.size(); ++i)
+          auto entry = surrogateCache.find(cell->id());
+          AssertThrow(entry != surrogateCache.end(),
+                      ExcMessage("Missing first-iteration surrogate data."));
+          auto &cached = entry->second;
+          if (!cached.prepared)
           {
-            const double current_state = lin_solution[local_dof_indices[i]];
-            const double cached_state = cached_cell->state[i];
-            if (!std::isfinite(current_state) || !std::isfinite(cached_state))
-            {
-              state_is_finite = false;
-              break;
-            }
-            max_state_change =
-                std::max(max_state_change,
-                         std::abs(current_state - cached_state));
-            max_state_scale =
-                std::max({max_state_scale,
-                          std::abs(current_state),
-                          std::abs(cached_state)});
+            Vector<double> anchor(dofs_per_cell);
+            for (unsigned int i = 0; i < dofs_per_cell; ++i)
+              anchor[i] = lin_solution[local_dof_indices[i]];
+            make_diagonal_surrogate(cached.matrix, cached.rhs, anchor);
+            cached.prepared = true;
           }
-          if (state_is_finite &&
-              max_state_change <= incrementalAssemblyTolerance *
-                                      max_state_scale)
-          {
-            ++locally_reused_cells;
-            continue;
-          }
+          constraints.distribute_local_to_global(cached.matrix, cached.rhs,
+                                                 local_dof_indices,
+                                                 system_matrix, system_rhs);
+          continue;
         }
-
-        ++locally_assembled_cells;
         cell_matrix = 0;
         cell_rhs = 0;
 
@@ -594,7 +566,7 @@ namespace mhd
                                          q_point,
                                          estimate_dt);
           mhdeq->setFEvals(fe_values, q_point);
-          mhdeq->calucate_matrix_rhs(operator_matrixes, cell_rhs_lin);
+          mhdeq->calculate_selected_matrix_rhs(operator_matrixes, cell_rhs_lin, comp);
 
           const double weighted_JxW = fe_values.JxW(q_point) * w_e;
           for (unsigned int m = 0; m < Ne; ++m)
@@ -605,8 +577,11 @@ namespace mhd
           {
             const unsigned int ci = comp[i];
             for (unsigned int m = 0; m < Ne; ++m)
+            {
+              selected_operator_values[i][m] = operator_matrixes[i](m, ci);
               weighted_operator_values[i][m] =
-                  operator_matrixes[i](m, ci) * weights[m];
+                  selected_operator_values[i][m] * weights[m];
+            }
           }
 
           for (unsigned int i = 0; i < dofs_per_cell; i++)
@@ -620,12 +595,11 @@ namespace mhd
 
             for (unsigned int j = i; j < dofs_per_cell; j++)
             {
-              const unsigned int cj = comp[j];
               double matrix_contribution = 0.0;
               for (unsigned int m = 0; m < Ne; m++)
                 matrix_contribution +=
                     weighted_operator_values[i][m] *
-                    operator_matrixes[j](m, cj);
+                    selected_operator_values[j][m];
               matrix_contribution *= weighted_JxW;
               cell_matrix(i, j) += matrix_contribution;
               if (i != j)
@@ -662,55 +636,24 @@ namespace mhd
                                                      cell_rhs);
         }
 
-        if (cached_cell != nullptr)
+        if (eligible && surrogateIteration == 0)
         {
-          cached_cell->matrix *= -1.0;
-          cached_cell->rhs *= -1.0;
-          constraints.distribute_local_to_global(cached_cell->matrix,
-                                                 cached_cell->rhs,
-                                                 cached_cell->dof_indices,
-                                                 system_matrix,
-                                                 system_rhs);
+          auto &saved = surrogateCache[cell->id()];
+          saved.matrix = cell_matrix;
+          saved.rhs = cell_rhs;
         }
-
         constraints.distribute_local_to_global(cell_matrix,
                                                cell_rhs,
                                                local_dof_indices,
                                                system_matrix,
                                                system_rhs);
 
-        if (incrementalAssembly)
-        {
-          CellAssemblyCache &cache =
-              cached_cell == nullptr ? cellAssemblyCache[cell->id()]
-                                     : *cached_cell;
-          cache.dof_indices = local_dof_indices;
-          cache.matrix = cell_matrix;
-          cache.rhs = cell_rhs;
-          cache.state.resize(local_dof_indices.size());
-          for (unsigned int i = 0; i < local_dof_indices.size(); ++i)
-            cache.state[i] = lin_solution[local_dof_indices[i]];
-        }
       } // end of cell loop
 
     // TODO: using numerical flux instead of constraints - tutorial 33
 
     system_matrix.compress(VectorOperation::add);
     system_rhs.compress(VectorOperation::add);
-    if (incrementalAssembly)
-    {
-      cellAssemblyCacheValid = true;
-      const unsigned int local_counts[2] = {locally_reused_cells,
-                                             locally_assembled_cells};
-      unsigned int global_counts[2];
-      Utilities::MPI::sum(local_counts,
-                          mpi_communicator,
-                          global_counts);
-      lastReusedCellContributions = global_counts[0];
-      lastAssembledCellContributions = global_counts[1];
-      reusedCellContributionsThisStep += global_counts[0];
-      assembledCellContributionsThisStep += global_counts[1];
-    }
   }
 
   template <int dim>
@@ -841,16 +784,10 @@ namespace mhd
     if (!startStateFile.empty())
     {
       const std::string metadata = startStateFile + ".metadata";
-      if (std::filesystem::exists(metadata))
-      {
-        triangulation.load(startStateFile + ".mesh");
-        resume = true;
-      }
-      else
-      {
-        pcout << "Start state checkpoint not found: " << startStateFile
-              << ". Starting from time zero." << std::endl;
-      }
+      AssertThrow(std::filesystem::exists(metadata),
+                  ExcMessage("Start state checkpoint not found: " + startStateFile));
+      triangulation.load(startStateFile + ".mesh");
+      resume = true;
     }
     if (!resume)
       triangulation.refine_global(initSplit);
@@ -895,6 +832,76 @@ namespace mhd
       time_step = restoredTimeStep;
       output_counter = restoredOutputCounter;
       lin_solution = old_solution;
+    }
+    boost::signals2::scoped_connection weight_connection;
+    unsigned long penalty = surrogateEnabled ? 250 : 0;
+    if (const char *weight_text = std::getenv("HPLSFEM_CONSTRAINT_WEIGHT"))
+    {
+      char *end = nullptr;
+      errno = 0;
+      penalty = std::strtoul(weight_text, &end, 10);
+      AssertThrow(errno == 0 && end != weight_text && *end == '\0' &&
+                      penalty > 0 && penalty <= 2000,
+                  ExcMessage("Constraint partition weight must be between 1 and 2000."));
+    }
+    if (surrogateEnabled || penalty > 0)
+    {
+      weight_connection = triangulation.signals.weight.connect(
+          [this, penalty](const typename dealii::Triangulation<dim>::cell_iterator &cell,
+                          const CellStatus status) -> unsigned int {
+            const auto constraint_count = [this](const auto &active_cell) {
+              AssertThrow(active_cell->is_active() && !active_cell->is_artificial(),
+                          ExcMessage("Constraint weight needs an accessible active cell."));
+              std::vector<types::global_dof_index> indices(fe.dofs_per_cell);
+              active_cell->as_dof_handler_iterator(dof_handler)->get_dof_indices(indices);
+              unsigned int count = 0;
+              for (const auto index : indices)
+                count += constraints.is_constrained(index);
+              return count;
+            };
+            unsigned int count = 0;
+            bool refined = false;
+            switch (status)
+            {
+              case CellStatus::cell_will_persist:
+                count = constraint_count(cell);
+                break;
+              case CellStatus::cell_will_be_refined:
+              case CellStatus::cell_invalid:
+                refined = true;
+                count = constraint_count(cell);
+                break;
+              case CellStatus::children_will_be_coarsened:
+              {
+                unsigned int children = 0;
+                for (const auto &child : cell->child_iterators())
+                  if (child->is_active() && !child->is_artificial())
+                  {
+                    count += constraint_count(child);
+                    ++children;
+                  }
+                AssertThrow(children > 0,
+                            ExcMessage("No accessible children for coarsening weight."));
+                count = (count + children / 2) / children;
+                break;
+              }
+              default:
+                AssertThrow(false, ExcMessage("Unexpected cell status during weighting."));
+            }
+            bool full_work = false;
+            if (surrogateEnabled)
+            {
+              AssertThrow(surrogateMinDiameter > 0.0,
+                          ExcMessage("Missing previous mesh diameter for work weights."));
+              const double future_diameter = cell->diameter() * (refined ? 0.5 : 1.0);
+              full_work = cell->at_boundary() ||
+                  future_diameter + 1e-12 * surrogateMinDiameter <
+                      surrogateRatio * surrogateMinDiameter;
+            }
+            return 1000u + (full_work ? 1000u : 0u) +
+                static_cast<unsigned int>((penalty * count + Nv / 2) / Nv);
+          });
+      pcout << "Constraint partition penalty: " << penalty << std::endl;
     }
     double time = resume ? restoredTime : 0.0;
     double next_checkpoint_time =
@@ -975,10 +982,6 @@ namespace mhd
               << " vmax=" << mhdeq->getVmax()
               << " Etamax=" << mhdeq->getEtaMax()
               << " lin update=" << lastLinearizationUpdate;
-        if (incrementalAssembly)
-          pcout << " reused cells=" << reusedCellContributionsThisStep << "/"
-                << (reusedCellContributionsThisStep +
-                    assembledCellContributionsThisStep);
         pcout << std::endl;
       }
 
@@ -1089,14 +1092,19 @@ namespace mhd
   template <int dim>
   void MHDProblem<dim>::thetaMethod(unsigned int &iter, unsigned int &sitr)
   {
+    if (surrogateEnabled)
+    {
+      surrogateCache.clear();
+      surrogateMinDiameter = GridTools::minimal_cell_diameter(triangulation);
+    }
     mhdeq->resetDtEstimate();
     lin_solution = old_solution;
     iter = sitr = 0;
-    reusedCellContributionsThisStep = 0;
-    assembledCellContributionsThisStep = 0;
     for (;;)
     { // linearization
-      assemble_system(iter == 0, incrementalAssembly && iter > 0);
+      if (surrogateEnabled)
+        surrogateIteration = static_cast<int>(iter);
+      assemble_system(iter == 0);
       sitr += solve();
       corrections();
       residue = lin_solution;
@@ -1106,33 +1114,12 @@ namespace mhd
       lastLinearizationUpdate = err;
       iter++;
       if (err < linPrec)
-      {
-        if (incrementalAssembly && incrementalAssemblyTolerance > 0.0 &&
-            lastReusedCellContributions > 0)
-        {
-          lin_solution = solution;
-          assemble_system(false, false);
-          sitr += solve();
-          corrections();
-          residue = lin_solution;
-          residue -= distributed_solution;
-          err = residue.linfty_norm();
-          lastLinearizationUpdate = err;
-          ++iter;
-          if (err >= linPrec)
-          {
-            if (iter >= linmaxIt)
-              break;
-            solution.swap(lin_solution);
-            continue;
-          }
-        }
         break; // linfty_norm  || (sitr - lastSitr) < 3
-      }
       if (iter >= linmaxIt)
         break;
       solution.swap(lin_solution);
     }
+    surrogateIteration = -1;
   }
 
   template <int dim>
@@ -1143,10 +1130,12 @@ namespace mhd
     lin_solution = old_solution;
     iter = sitr = 0;
     lastLinearizationUpdate = 0.0;
-    reusedCellContributionsThisStep = 0;
-    assembledCellContributionsThisStep = 0;
+    if (surrogateEnabled)
+      surrogateMinDiameter = GridTools::minimal_cell_diameter(triangulation);
     for (int i = 0; i < mhdeq->DIRK.maxStage; i++)
     {
+      if (surrogateEnabled)
+        surrogateCache.clear();
       mhdeq->setDIRKStage(i);
       current_time = step_time + mhdeq->DIRK.tau[mhdeq->DIRK.method][i] *
                                      mhdeq->getDt();
@@ -1155,8 +1144,9 @@ namespace mhd
       double stage_update = 0.0;
       for (;;)
       { // linearization
-        assemble_system(first_iteration_in_stage,
-                        incrementalAssembly && !first_iteration_in_stage);
+        if (surrogateEnabled)
+          surrogateIteration = static_cast<int>(stage_iter);
+        assemble_system(first_iteration_in_stage);
         first_iteration_in_stage = false;
         sitr += solve();
         corrections();
@@ -1169,32 +1159,7 @@ namespace mhd
         iter++;
         ++stage_iter;
         if (err < linPrec)
-        {
-          if (incrementalAssembly && incrementalAssemblyTolerance > 0.0 &&
-              lastReusedCellContributions > 0)
-          {
-            lin_solution = solution;
-            assemble_system(false, false);
-            sitr += solve();
-            corrections();
-            residue = lin_solution;
-            residue -= distributed_solution;
-            err = residue.linfty_norm();
-            AssertThrow(std::isfinite(err),
-                        ExcMessage("Non-finite DIRK linearization update."));
-            stage_update = err;
-            ++iter;
-            ++stage_iter;
-            if (err >= linPrec)
-            {
-              if (stage_iter >= linmaxIt)
-                break;
-              solution.swap(lin_solution);
-              continue;
-            }
-          }
           break; // linfty_norm  || (sitr - lastSitr) < 3
-        }
         if (stage_iter >= linmaxIt)
           break;
         solution.swap(lin_solution);
@@ -1203,6 +1168,7 @@ namespace mhd
       DIRK[i] = solution;
       lin_solution = solution;
     }
+    surrogateIteration = -1;
     bool stiffly_accurate = true;
     const int stages = mhdeq->DIRK.maxStage;
     for (int i = 0; i < stages; ++i)
@@ -1241,8 +1207,8 @@ namespace mhd
         {
           zero_rows.push_back(i);
           invalid_row |= system_rhs[i] != 0.0;
-          for (auto entry = system_matrix.begin(i);
-               entry != system_matrix.end(i); ++entry)
+          const auto row_end = system_matrix.end(i);
+          for (auto entry = system_matrix.begin(i); entry != row_end; ++entry)
             invalid_row |= entry->value() != 0.0;
         }
       AssertThrow(Utilities::MPI::max(invalid_row, mpi_communicator) == 0,
@@ -1321,7 +1287,6 @@ namespace mhd
     if (needs_correction == 0)
       return;
 
-    cellAssemblyCacheValid = false;
     std::vector<types::global_dof_index> local_dof_indices(dofs_per_cell);
     Vector<double> cell_rhs(dofs_per_cell);
     FullMatrix<double> cell_matrix(dofs_per_cell, dofs_per_cell);

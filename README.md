@@ -25,7 +25,7 @@ application with that installation, for example:
 ```sh
 CC=mpicc CXX=mpicxx cmake -S . -B build-modern -DDEAL_II_DIR=/path/to/dealii \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 \
-  -DHPLSFEM_BUILD_TESTS=ON
+  -DHPLSFEM_BUILD_TESTS=ON -DHPLSFEM_ENABLE_TIMERS=ON
 cmake --build build-modern -j
 ctest --test-dir build-modern --output-on-failure
 ```
@@ -42,6 +42,35 @@ The side-by-side build passed small 2D and 3D theta/DIRK comparisons through
 refinement, and 2D modern and legacy checkpoint restart comparisons. The
 InfiniBand transport was checked across mlx4 and mlx5 nodes. These tests do
 not replace production validation or a representative 64-rank scaling run.
+
+## Large-cell surrogate
+
+For theta and DIRK integration, the default replaces interior cells at least
+16 times the current minimum cell diameter by a diagonal surrogate after the
+first nonlinear iteration of each step or DIRK stage. It preserves each cell's
+residual at that stage's first solution, but later nonlinear updates are
+approximate. Boundary cells, the first iteration, the DIRK final projection
+and divergence cleaning use full assembly. Mesh repartitioning estimates
+full-cell work and constraints using the previous mesh, with weights 1000 and
+250 respectively.
+
+Set `Large cell surrogate = false` in `subsection Numerics` to use full
+assembly and the original unweighted partitioning. `HPLSFEM_CONSTRAINT_WEIGHT`
+may set a constraint penalty from 1 to 2000; without the surrogate it enables
+constraint-only weighting. Incremental assembly is retained on the
+`experimental/incremental-assembly` branch; setting it to true on this branch
+is an error. Existing parameter files with it set to false remain valid.
+
+Short theta-method numerical comparisons and a longer visual comparison have
+been encouraging. All five DIRK methods were also compared against full
+assembly for 20 steps on one 2D checkpoint using 64 ranks. These checks do not
+establish long-term physical accuracy. Retain checkpoints and validate
+conservation and solution accuracy for each problem.
+A nonempty `Start state` must exist; a missing checkpoint is an error.
+
+Timers are disabled by default. Configure with `-DHPLSFEM_ENABLE_TIMERS=ON`
+to enable them for the scaling runner. Existing CMake build directories retain
+their cached setting and may need to be reconfigured explicitly.
 
 ## MPI strong scaling
 

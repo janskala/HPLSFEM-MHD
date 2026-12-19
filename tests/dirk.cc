@@ -179,6 +179,20 @@ Evaluation<dim> evaluate(mhd::Params &params, const double theta,
                                       FullMatrix<double>(Ne, Nv)),
       Vector<double>(Ne)};
   eq.calucate_matrix_rhs(result.operators, result.rhs);
+  std::vector<unsigned int> components(fe.n_dofs_per_cell());
+  for (unsigned int i=0; i<components.size(); ++i)
+    components[i]=fe.system_to_component_index(i).first;
+  std::vector<FullMatrix<double>> selected(
+      fe.n_dofs_per_cell(), FullMatrix<double>(Ne, Nv));
+  Vector<double> selected_rhs(Ne);
+  eq.calculate_selected_matrix_rhs(selected, selected_rhs, components);
+  for (unsigned int i=0; i<components.size(); ++i)
+    for (unsigned int k=0; k<Ne; ++k)
+      if (selected[i](k, components[i]) != result.operators[i](k, components[i]))
+        throw std::runtime_error("Selected operator differs from full operator");
+  for (unsigned int k=0; k<Ne; ++k)
+    if (selected_rhs[k] != result.rhs[k])
+      throw std::runtime_error("Selected operator changed RHS");
   return result;
 }
 

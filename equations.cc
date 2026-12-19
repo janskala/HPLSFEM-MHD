@@ -341,6 +341,80 @@ namespace mhd
     (this->*clcMat)(O);
     (this->*clcRhs)(F);
   }
+
+  template <int dim>
+  void MHDequations<dim>::calculate_selected_matrix_rhs(
+      std::vector<FullMatrix<double>>& O, Vector<double> &F,
+      const std::vector<unsigned int>& components)
+  {
+    AssertThrow(O.size() == components.size(),
+                ExcMessage("Operator component count does not match basis count."));
+    if (clcMat == &MHDequations::set_operators_full)
+      set_operators_full_selected(O, components);
+    else if (clcMat == &MHDequations::set_operators_final)
+      set_operators_final_selected(O, components);
+    else
+      AssertThrow(false, ExcMessage("Unsupported operator mode."));
+    (this->*clcRhs)(F);
+  }
+
+  template <int dim>
+  void MHDequations<dim>::set_operators_full_selected(
+      std::vector<FullMatrix<double>>& O,
+      const std::vector<unsigned int>& components)
+  {
+    JacobiM(*V[1]);
+    if (NRLin)
+      dxA(*V[1], *G[1]);
+
+    for (unsigned int i = 0; i < O.size(); ++i)
+    {
+      const unsigned int l = components[i];
+      AssertIndexRange(l, Nv);
+      const double thdt = theta * dt;
+      for (unsigned int k = 0; k < Nt; ++k)
+        O[i](k, l) = NRLin ? B[k][l] * thdt * fev[l][i] : 0.0;
+      for (unsigned int k = Nt; k < Ne; ++k)
+        O[i](k, l) = 0.0;
+
+      O[i](l, l) += l < Nt ? fev[l][i] : dt * fev[l][i];
+      if (l == 0)
+      {
+        O[i](1, 0) -= gravity[0] * thdt * fev[0][i];
+        O[i](2, 0) -= gravity[1] * thdt * fev[0][i];
+        O[i](3, 0) -= gravity[2] * thdt * fev[0][i];
+      }
+      if (l >= 1 && l <= 3)
+        O[i](7, l) -= gravity[l-1] * thdt * fev[l][i];
+
+      for (unsigned int d = 0; d < dim; ++d)
+      {
+        for (unsigned int k = Nt; k < Ne; ++k)
+          O[i](k, l) += A[d][k][l] * dt * feg[d][l][i];
+        for (unsigned int k = 0; k < Nt; ++k)
+          O[i](k, l) += A[d][k][l] * thdt * feg[d][l][i];
+      }
+    }
+  }
+
+  template <int dim>
+  void MHDequations<dim>::set_operators_final_selected(
+      std::vector<FullMatrix<double>>& O,
+      const std::vector<unsigned int>& components)
+  {
+    JacobiM(*V[1]);
+    for (unsigned int i = 0; i < O.size(); ++i)
+    {
+      const unsigned int l = components[i];
+      AssertIndexRange(l, Nv);
+      for (unsigned int k = 0; k < Ne; ++k)
+        O[i](k, l) = 0.0;
+      O[i](l, l) = l < Nt ? fev[l][i] : dt * fev[l][i];
+      for (unsigned int d = 0; d < dim; ++d)
+        for (unsigned int k = Nt; k < Ne; ++k)
+          O[i](k, l) += dt * A[d][k][l] * feg[d][l][i];
+    }
+  }
   
   template <int dim>
   void MHDequations<dim>::set_operators_full(std::vector<FullMatrix<double>>& O)

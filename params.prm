@@ -58,9 +58,6 @@ subsection Numerics
   # From this refinement level Newton-Rapson linearization is used.
   # Otherwise, a simple linearization method is used.
   set Simple level             = 0
-  # Reuse cell contributions when their relative DoF-state change is below the tolerance.
-  set Incremental assembly     = false
-  set Incremental assembly tolerance = 1e-8
   set Checkpoint save period      = 10.0
   set Start state                 =
 

@@ -69,6 +69,9 @@ namespace mhd
     void setFEvals(const FEFaceValues<dim>&, const unsigned int);
     
     void calucate_matrix_rhs(std::vector<FullMatrix<double>>&, Vector<double>&);
+    void calculate_selected_matrix_rhs(std::vector<FullMatrix<double>>&,
+                                       Vector<double>&,
+                                       const std::vector<unsigned int>&);
     void set_operators_full(std::vector<FullMatrix<double>>&);
     void set_operators_final(std::vector<FullMatrix<double>>&);
     void set_rhs_old(Vector<double>&);
@@ -119,6 +122,10 @@ namespace mhd
     RightHandSide rhs;
     
   private:
+    void set_operators_full_selected(std::vector<FullMatrix<double>>&,
+                                     const std::vector<unsigned int>&);
+    void set_operators_final_selected(std::vector<FullMatrix<double>>&,
+                                      const std::vector<unsigned int>&);
     MPI_Comm            mpi_communicator;
     
     double               A[3][Ne][Nv]; // Jacobi matrix from fluxes Fx, Fy and Fz
