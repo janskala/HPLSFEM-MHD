@@ -44,7 +44,7 @@ namespace mhd
   {
     newdt=dt=1e-6;
     vmax=0.0;
-    ETAmax=1e-8;
+    ETAmax=0.0;
     for(unsigned int i=0;i<Ne;i++){
 //       Flx[0][i]=Flx[1][i]=Flx[2][i]=0.0;
       for(unsigned int j=0;j<Nv;j++){
@@ -784,6 +784,7 @@ namespace mhd
   {
     newdt=1e99;
     vmax=0.0;
+    ETAmax=0.0;
   }
   
   template <int dim>

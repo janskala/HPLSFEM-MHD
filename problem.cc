@@ -10,6 +10,7 @@
 #include <cerrno>
 
 #include "problem.h"
+#include "current_scaling.h"
 #include "surrogate.h"
 
 namespace mhd
@@ -133,11 +134,14 @@ namespace mhd
       gausIntOrd = pars.prm.get_integer("Gauss int ord");
       intMethod = pars.prm.get_integer("Time integration");
       surrogateEnabled = pars.prm.get_bool("Large cell surrogate");
+      currentScalingEnabled = pars.prm.get_bool("Current density scaling");
     }
     pars.prm.leave_subsection();
     if (surrogateEnabled)
       pcout << "Large cell surrogate: diagonal, h/h_min >= 16; "
                "work weight 1000, default constraint weight 250." << std::endl;
+    if (currentScalingEnabled)
+      pcout << "Current density scaling: J = (3000/dt) * J_scaled" << std::endl;
     pars.prm.enter_subsection("Mesh refinement");
     {
       meshMinLev = pars.prm.get_integer("Minimum level");
@@ -295,6 +299,22 @@ namespace mhd
     system_rhs.reinit(locally_owned_dofs, mpi_communicator); // no ghosts
     residue.reinit(locally_owned_dofs, mpi_communicator);
     distributed_solution.reinit(locally_owned_dofs, mpi_communicator); // for solver - no ghosts
+    if (currentScalingEnabled)
+    {
+      currentDofs.assign(locally_owned_dofs.n_elements(), 2);
+      std::vector<types::global_dof_index> indices(fe.dofs_per_cell);
+      for (const auto &cell : dof_handler.active_cell_iterators())
+        if (!cell->is_artificial())
+        {
+          cell->get_dof_indices(indices);
+          for (unsigned int i = 0; i < fe.dofs_per_cell; ++i)
+            if (locally_owned_dofs.is_element(indices[i]))
+              currentDofs[locally_owned_dofs.index_within_set(indices[i])] =
+                  is_current_component(fe.system_to_component_index(i).first);
+        }
+      for (const auto current : currentDofs)
+        AssertThrow(current != 2, ExcMessage("Could not map an owned DoF."));
+    }
     shockIndicator.reinit(triangulation.n_active_cells());
     shockWeights.reinit(triangulation.n_active_cells() * Nv);
 
@@ -502,6 +522,7 @@ namespace mhd
     for (unsigned int i = 0; i < dofs_per_cell; ++i)
       comp[i] = fe.system_to_component_index(i).first;
 
+    const double scale = currentScalingEnabled ? current_scale(mhdeq->getDt()) : 1.0;
     system_matrix = 0.0;
     system_rhs = 0.0;
 
@@ -530,9 +551,19 @@ namespace mhd
             make_diagonal_surrogate(cached.matrix, cached.rhs, anchor);
             cached.prepared = true;
           }
-          constraints.distribute_local_to_global(cached.matrix, cached.rhs,
-                                                 local_dof_indices,
-                                                 system_matrix, system_rhs);
+          if (scale != 1.0)
+          {
+            cell_matrix = cached.matrix;
+            cell_rhs = cached.rhs;
+            scale_local_system(cell_matrix, cell_rhs, comp, scale);
+            constraints.distribute_local_to_global(cell_matrix, cell_rhs,
+                                                   local_dof_indices,
+                                                   system_matrix, system_rhs);
+          }
+          else
+            constraints.distribute_local_to_global(cached.matrix, cached.rhs,
+                                                   local_dof_indices,
+                                                   system_matrix, system_rhs);
           continue;
         }
         cell_matrix = 0;
@@ -642,6 +673,8 @@ namespace mhd
           saved.matrix = cell_matrix;
           saved.rhs = cell_rhs;
         }
+        if (scale != 1.0)
+          scale_local_system(cell_matrix, cell_rhs, comp, scale);
         constraints.distribute_local_to_global(cell_matrix,
                                                cell_rhs,
                                                local_dof_indices,
@@ -663,6 +696,21 @@ namespace mhd
 #ifdef USE_TIMER
     TimerOutput::Scope t(computing_timer, "solve");
 #endif
+
+    const double scale = currentScalingEnabled ? current_scale(mhdeq->getDt()) : 1.0;
+    const auto scale_solution = [this, scale](const bool to_scaled) {
+      for (const auto i : locally_owned_dofs)
+        if (currentDofs[locally_owned_dofs.index_within_set(i)])
+        {
+          if (to_scaled)
+            distributed_solution[i] /= scale;
+          else
+            distributed_solution[i] *= scale;
+        }
+      distributed_solution.compress(VectorOperation::insert);
+    };
+    if (scale != 1.0)
+      scale_solution(true);
 
     SolverControl solver_control(CGMmaxIt, CGMprec); // 1000, 1e-14
     switch (soverMethod)
@@ -742,12 +790,16 @@ namespace mhd
         if (CGMprec > 1e-8)
           throw;
         soverMethod = 0;
+        if (scale != 1.0)
+          scale_solution(false);
         return solve();
       }
     default:
       throw std::runtime_error("Unknown solverMethod encountered");
     }
 
+    if (scale != 1.0)
+      scale_solution(false);
     AssertThrow(std::isfinite(distributed_solution.l2_norm()) &&
                     std::isfinite(solver_control.last_value()),
                 ExcMessage("Linear solver produced a non-finite result."));
@@ -1120,6 +1172,9 @@ namespace mhd
       solution.swap(lin_solution);
     }
     surrogateIteration = -1;
+    if (currentScalingEnabled && !(lastLinearizationUpdate < linPrec))
+      pcout << "WARN: nonlinear iteration limit reached at time " << current_time
+            << " with update " << lastLinearizationUpdate << std::endl;
   }
 
   template <int dim>
@@ -1164,6 +1219,9 @@ namespace mhd
           break;
         solution.swap(lin_solution);
       }
+      if (currentScalingEnabled && !(stage_update < linPrec))
+        pcout << "WARN: DIRK stage " << i << " nonlinear iteration limit reached at time "
+              << current_time << " with update " << stage_update << std::endl;
       lastLinearizationUpdate = std::max(lastLinearizationUpdate, stage_update);
       DIRK[i] = solution;
       lin_solution = solution;

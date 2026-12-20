@@ -95,6 +95,9 @@ namespace mhd
       prm.declare_entry("Large cell surrogate", "true",
                          Patterns::Bool(),
                          "Use the 16x diagonal surrogate for later nonlinear iterations.");
+      prm.declare_entry("Current density scaling", "false",
+                         Patterns::Bool(),
+                         "Scale current-density unknowns by 3000/dt during linear solves.");
       prm.declare_entry("Incremental assembly", "false",
                          Patterns::Bool(),
                          "Deprecated; incremental assembly is available on its separate branch.");

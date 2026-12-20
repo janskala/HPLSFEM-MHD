@@ -145,6 +145,8 @@ namespace mhd
     LA::MPI::Vector       system_rhs;
     LA::MPI::Vector       residue;
     LA::MPI::Vector       distributed_solution; // for solver
+    std::vector<unsigned char> currentDofs;
+    bool currentScalingEnabled = false;
     static constexpr double surrogateRatio = 16.0;
     double surrogateMinDiameter = 0.0;
     int surrogateIteration = -1;

@@ -296,6 +296,28 @@ void check_stage_gravity(mhd::Params &params)
   }
 }
 
+void check_eta_max_reset(mhd::Params &params)
+{
+  params.prm.enter_subsection("Simulation");
+  params.prm.set("eta method", "1");
+  params.prm.set("eta param 1", "0.01");
+  params.prm.set("eta param 2", "1.0");
+  params.prm.leave_subsection();
+  mhd::MHDequations<2> eq(params, MPI_COMM_WORLD);
+  Vector<double> state(Nv);
+  state[8] = Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0 ? 10.0 : 3.0;
+  eq.getEta(state);
+  check_close(eq.getEtaMax(), 0.09);
+  eq.resetDtEstimate();
+  state[8] = 3.0;
+  eq.getEta(state);
+  check_close(eq.getEtaMax(), 0.02);
+  eq.resetDtEstimate();
+  state[8] = 0.0;
+  eq.getEta(state);
+  check_close(eq.getEtaMax(), 0.0);
+}
+
 int main(int argc, char **argv)
 {
   Utilities::MPI::MPI_InitFinalize mpi(argc, argv, 1);
@@ -320,5 +342,6 @@ int main(int argc, char **argv)
   check_stages<3>(params, true);
   check_stage_gravity<2>(params);
   check_stage_gravity<3>(params);
+  check_eta_max_reset(params);
   std::cout << "DIRK tableaux and operators passed in 2D and 3D.\n";
 }

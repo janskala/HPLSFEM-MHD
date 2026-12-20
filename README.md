@@ -67,6 +67,24 @@ assembly for 20 steps on one 2D checkpoint using 64 ranks. These checks do not
 establish long-term physical accuracy. Retain checkpoints and validate
 conservation and solution accuracy for each problem.
 A nonempty `Start state` must exist; a missing checkpoint is an error.
+The `Etamax` log reports the maximum resistivity sampled during the current
+step's assembly; resistivity is evaluated from the old-time state.
+
+## Experimental current-density scaling
+
+Set `Current density scaling = true` in `subsection Numerics` to solve with
+`J = (3000/dt) * J_scaled`. The matrix and right-hand side are transformed
+symmetrically; solution and checkpoint values remain in physical units. The
+scale is one for zero-timestep divergence cleaning. The option is off by
+default; it rejects timesteps for which `3000/dt` is non-finite, non-positive,
+or greater than `1e12`.
+
+Scaling changes the residual weighting seen by the iterative solver, not the
+floating-point precision, and can change the numerical solution. The tested
+setup used CG tolerance `1e-12` and up to 12 nonlinear iterations. Short
+synthetic high-resistivity tests were faster, but showed differences in current
+density and resistivity against a stricter reference. Validate accuracy and
+convergence for each application; warnings report nonlinear iteration limits.
 
 Timers are disabled by default. Configure with `-DHPLSFEM_ENABLE_TIMERS=ON`
 to enable them for the scaling runner. Existing CMake build directories retain

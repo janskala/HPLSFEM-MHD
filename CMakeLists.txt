@@ -75,9 +75,13 @@ IF(HPLSFEM_BUILD_TESTS)
   ADD_EXECUTABLE(surrogate_test tests/surrogate.cc)
   TARGET_INCLUDE_DIRECTORIES(surrogate_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   DEAL_II_SETUP_TARGET(surrogate_test)
+  ADD_EXECUTABLE(current_scaling_test tests/current_scaling.cc)
+  TARGET_INCLUDE_DIRECTORIES(current_scaling_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  DEAL_II_SETUP_TARGET(current_scaling_test)
   ADD_TEST(NAME dirk COMMAND dirk_test "${CMAKE_CURRENT_SOURCE_DIR}/params.prm")
   ADD_TEST(NAME resistivity_cap COMMAND resistivity_cap_test)
   ADD_TEST(NAME surrogate COMMAND surrogate_test)
+  ADD_TEST(NAME current_scaling COMMAND current_scaling_test)
   FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/dirk-smoke/results")
   ADD_TEST(NAME dirk_stages
     COMMAND "${CMAKE_COMMAND}"
@@ -91,6 +95,12 @@ IF(HPLSFEM_BUILD_TESTS)
       "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.prm"
       "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/surrogate-modes"
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/surrogate-modes.cmake")
+  ADD_TEST(NAME current_scaling_modes
+    COMMAND "${CMAKE_COMMAND}"
+      "-DPROGRAM=$<TARGET_FILE:${TARGET}>"
+      "-DPARAMETERS=${CMAKE_CURRENT_SOURCE_DIR}/tests/dirk-smoke.prm"
+      "-DRUN_DIR=${CMAKE_CURRENT_BINARY_DIR}/current-scaling-modes"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/current-scaling-modes.cmake")
   FIND_PACKAGE(PythonInterp 3.7 QUIET)
   IF(PYTHONINTERP_FOUND AND HPLSFEM_ENABLE_TIMERS)
     ADD_TEST(NAME mpi_scaling

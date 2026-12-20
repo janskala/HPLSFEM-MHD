@@ -32,6 +32,9 @@ end
 
 subsection Numerics
 
+  # Experimental current-density scaling for linear solves.
+  set Current density scaling = false
+
   # Time integration method: 0 - Crank-Nicolson, 1 - DIRK(1,2),
   # 2 - DIRK(2,2), 3 - DIRK(2,3), 4 - DIRK(3,3), 5 - DIRK(3,4)
   set Time integration         = 0
